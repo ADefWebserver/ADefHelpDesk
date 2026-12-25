@@ -160,7 +160,7 @@
         "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('hostingPlanName'))]",
         "siteConfig": {
           "webSocketsEnabled": true,
-          "netFrameworkVersion": "v8.0"
+          "netFrameworkVersion": "v11.0"
         }
       },
       "resources": [

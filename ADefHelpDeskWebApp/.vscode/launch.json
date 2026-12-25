@@ -5,11 +5,17 @@
     "version": "0.2.0",
     "configurations": [
         {
+            "name": "Aspire AppHost (web app + SQL container)",
+            "type": "aspire",
+            "request": "launch",
+            "program": "${workspaceFolder}/../AdefHelpDesk.AppHost/AdefHelpDesk.AppHost.csproj"
+        },
+        {
             "name": ".NET Core Launch (Blazor Server)",
             "type": "coreclr",
             "request": "launch",
             "preLaunchTask": "build",
-            "program": "${workspaceFolder}/bin/Debug/net10.0/ADefHelpDeskWebApp.dll",
+            "program": "${workspaceFolder}/bin/Debug/net11.0/ADefHelpDeskWebApp.dll",
             "args": [],
             "cwd": "${workspaceFolder}",
             "stopAtEntry": false,

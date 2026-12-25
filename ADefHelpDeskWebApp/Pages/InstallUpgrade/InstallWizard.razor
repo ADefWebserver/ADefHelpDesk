@@ -16,20 +16,11 @@
 
 @if (WizardMode == "INSTALL")
 {
-    @if (WizardStage == "DatabaseConfiguration")
-    {
-        <InstallWizardDatabaseConfiguration DatabaseConfigurationChanged="@DatabaseConfigurationComplete" />
-    }
-
-    @if (WizardStage == "RunScripts")
-    {
-        <InstallWizardExecuteScripts ExecuteScriptsMode="Installing" ExecuteScriptsChanged="@RunScriptsComplete" />
-    }
-
-    @if (WizardStage == "RunScriptsComplete")
-    {
-        <button type="button" class="btn btn-primary" @onclick="Continue">[Click Here To Continue]</button>
-    }
+    <p>
+        The database is not available. Start the application from the AdefHelpDesk.AppHost
+        project (<code>aspire start</code>), which runs the SQL Server container and supplies its connection string.
+    </p>
+    <button type="button" class="btn btn-primary" @onclick="Continue">Try Again</button>
 }
 
 @if (WizardMode == "RUNSCRIPTS")
@@ -95,11 +86,6 @@
         // Get current user
         CurrentUser = (await authenticationStateTask).User;
 
-        if (WizardMode == "INSTALL")
-        {
-            WizardStage = "DatabaseConfiguration";
-        }
-
         if (WizardMode == "RUNSCRIPTS")
         {
             WizardStage = "RunScripts";
@@ -124,14 +110,6 @@
     }
 
     // Methods
-
-    void DatabaseConfigurationComplete(bool paramValue)
-    {
-        if (paramValue)
-        {
-            WizardStage = "RunScripts";
-        }
-    }
 
     void CreateAdministratorComplete(bool paramValue)
     {

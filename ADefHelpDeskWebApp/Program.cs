@@ -33,10 +33,12 @@ namespace ADefHelpDeskWebApp
         {
             var builder = WebApplication.CreateBuilder(args);
 
+            builder.AddServiceDefaults();
+
             builder.Services.AddRazorPages();
             builder.Services.AddServerSideBlazor();
 
-            // Read the connection string from the appsettings.json file
+            // The DefaultConnection connection string is supplied by the Aspire AppHost as an environment variable
             builder.Configuration.AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
                 .AddEnvironmentVariables();
 
@@ -55,8 +57,6 @@ namespace ADefHelpDeskWebApp
             string MicrosoftClientId = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
             string MicrosoftClientSecret = "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
 
-            byte[] signingKeyBytes = Encoding.UTF8.GetBytes("[No KEY - NOW INSTALLING ADefHelpDesk]");
-
             try
             {
                 GeneralSettings objGeneralSettings = new GeneralSettings(builder.Configuration.GetConnectionString("DefaultConnection"));
@@ -72,9 +72,6 @@ namespace ADefHelpDeskWebApp
                     MicrosoftClientId = objGeneralSettings.MicrosoftClientID.Trim();
                     MicrosoftClientSecret = objGeneralSettings.MicrosoftClientSecret.Trim();
                 }
-
-                signingKeyBytes = Encoding.UTF8.GetBytes(ApiSecurityController.GetAPIEncryptionKeyKey(
-                    builder.Configuration.GetConnectionString("DefaultConnection")));
             }
             catch
             {
@@ -82,8 +79,6 @@ namespace ADefHelpDeskWebApp
             }
 
             builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSender>();
-
-            SymmetricSecurityKey signingKey = new SymmetricSecurityKey(signingKeyBytes);
 
             builder.Services.AddDbContext<ApplicationDbContext>(options =>
                 options.UseSqlServer(
@@ -105,7 +100,17 @@ namespace ADefHelpDeskWebApp
                 options.TokenValidationParameters = new TokenValidationParameters
                 {
                     ValidateIssuerSigningKey = true,
-                    IssuerSigningKey = signingKey,
+                    // Read per request because the key does not exist until the install wizard has run.
+                    // The placeholder is public, so it must never be accepted as a signing key.
+                    IssuerSigningKeyResolver = (token, securityToken, kid, parameters) =>
+                    {
+                        string key = ApiSecurityController.GetAPIEncryptionKeyKey(
+                            builder.Configuration.GetConnectionString("DefaultConnection"));
+
+                        return string.IsNullOrWhiteSpace(key) || key == ApiSecurityController.MissingEncryptionKey
+                            ? Array.Empty<SecurityKey>()
+                            : new SecurityKey[] { new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)) };
+                    },
                     ValidateIssuer = false,
                     ValidateAudience = false,
                     ValidateLifetime = true
@@ -122,14 +127,15 @@ namespace ADefHelpDeskWebApp
                microsoftOptions.ClientSecret = MicrosoftClientSecret;
            });
 
-            // Allows appsettings.json to be updated programatically
-            builder.Services.ConfigureWritable<ConnectionStrings>(builder.Configuration.GetSection("ConnectionStrings"));
             builder.Services.AddSingleton<IConfiguration>(builder.Configuration);
 
             // OpenAPI configuration (Microsoft.AspNetCore.OpenApi - replaces Swashbuckle)
             builder.Services.AddControllers();
             builder.Services.AddOpenApi("v1", options =>
             {
+                // .NET 11 defaults to OpenAPI 3.2; stay on 3.1 for existing API clients
+                options.OpenApiVersion = OpenApiSpecVersion.OpenApi3_1;
+
                 options.AddDocumentTransformer((document, context, cancellationToken) =>
                 {
                     document.Info = new OpenApiInfo
@@ -236,6 +242,8 @@ namespace ADefHelpDeskWebApp
             app.UseRouting();
 
             app.UseAntiforgery();
+
+            app.MapDefaultEndpoints();
 
             app.MapControllers();
 

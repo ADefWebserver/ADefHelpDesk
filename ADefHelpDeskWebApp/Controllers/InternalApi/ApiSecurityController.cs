@@ -440,6 +440,8 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
         }
         #endregion
 
+        public const string MissingEncryptionKey = "[No KEY - NOW INSTALLING ADefHelpDesk]";
+
         #region public static string GetAPIEncryptionKeyKey(string ConnectionString)
         public static string GetAPIEncryptionKeyKey(string ConnectionString)
         {
@@ -460,13 +462,13 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                     }
                     else
                     {
-                        APIEncryptionKeyKey = "[No KEY - NOW INSTALLING ADefHelpDesk]";
+                        APIEncryptionKeyKey = MissingEncryptionKey;
                     }
                 }
             }
             catch
             {
-                APIEncryptionKeyKey = "[No KEY - NOW INSTALLING ADefHelpDesk]";
+                APIEncryptionKeyKey = MissingEncryptionKey;
             }
 
             return APIEncryptionKeyKey;
