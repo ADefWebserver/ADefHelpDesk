@@ -124,6 +124,17 @@ namespace ADefHelpDeskWebApp.Controllers
                 objDTOApplicationSetting.privacyStatement = System.IO.File.ReadAllText(_hostEnvironment.ContentRootPath + $@"\SystemFiles\PrivacyStatement.txt");
                 objDTOApplicationSetting.privacyStatement = objDTOApplicationSetting.privacyStatement.Replace("[SITE NAME]", objGeneralSettings.ApplicationName);
                 objDTOApplicationSetting.privacyStatement = objDTOApplicationSetting.privacyStatement.Replace("[EMAIL ADDRESS]", objGeneralSettings.SMTPFromEmail);
+
+                // While Next Generation App mode is on, the text about the AI assistant is added, before the Security section
+                string strNextGenText = GetNextGenPrivacyText();
+                if (strNextGenText != "")
+                {
+                    int intSecurity = objDTOApplicationSetting.privacyStatement.IndexOf("<h4>Security</h4>", StringComparison.OrdinalIgnoreCase);
+                    objDTOApplicationSetting.privacyStatement = (intSecurity >= 0)
+                        ? objDTOApplicationSetting.privacyStatement.Insert(intSecurity, strNextGenText)
+                        : objDTOApplicationSetting.privacyStatement + "<br><br>" + strNextGenText;
+                }
+
                 objDTOApplicationSetting.privacyStatement = objDTOApplicationSetting.privacyStatement.Replace("[YEAR]", DateTime.Now.Year.ToString());
             }
             catch (Exception ex)
@@ -276,6 +287,50 @@ namespace ADefHelpDeskWebApp.Controllers
         #endregion
 
         // Utility
+
+        #region private string GetNextGenPrivacyText()
+        /// <summary>
+        /// The privacy text about the AI assistant, with the AI's name and provider filled in.
+        /// Empty while Next Generation App mode is off.
+        /// </summary>
+        private string GetNextGenPrivacyText()
+        {
+            try
+            {
+                var colSettings = Task.Run(() => SettingsTable.GetAllAsync(GetConnectionString())).GetAwaiter().GetResult();
+
+                if (!colSettings.TryGetValue("NextGen:Enabled", out string strEnabled) || !string.Equals(strEnabled, "True", StringComparison.OrdinalIgnoreCase))
+                {
+                    return "";
+                }
+
+                string strPath = Path.Combine(_hostEnvironment.ContentRootPath, "SystemFiles", "PrivacyStatement-NextGen.txt");
+                if (!System.IO.File.Exists(strPath))
+                {
+                    return "";
+                }
+
+                colSettings.TryGetValue("NextGen:AiName", out string strAiName);
+                colSettings.TryGetValue("Ai:Provider", out string strProvider);
+
+                string strProviderName = strProvider switch
+                {
+                    "OpenAI" => "OpenAI",
+                    "AzureOpenAI" => "Microsoft (Azure OpenAI)",
+                    "Anthropic" => "Anthropic",
+                    _ => "our AI provider",
+                };
+
+                return System.IO.File.ReadAllText(strPath)
+                    .Replace("[AI NAME]", System.Net.WebUtility.HtmlEncode(string.IsNullOrWhiteSpace(strAiName) ? "AI Assistant" : strAiName))
+                    .Replace("[AI PROVIDER]", strProviderName);
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+        }
+        #endregion
 
         #region public static string GetFilesPath(string DefaultFilesPath, string ConnectionString)
         public static string GetFilesPath(string DefaultFilesPath, string ConnectionString)

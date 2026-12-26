@@ -3,6 +3,7 @@ using ADefHelpDeskWebApp.Logging;
 using ADefHelpDeskWebApp.NextGen;
 using ADefHelpDeskWebApp.NextGen.Ai;
 using ADefHelpDeskWebApp.NextGen.Knowledge;
+using ADefHelpDeskWebApp.NextGen.ScreenHelp;
 using ADefHelpDeskWebApp.NextGen.Staff;
 using ADefHelpDeskWebApp.Upgrade;
 using AdefHelpDeskBase.Models.DataContext;
@@ -111,6 +112,8 @@ public sealed class NextGenHarness
     public NextGenWorker Worker { get; }
     public ActorResolver Actors { get; }
     public InsightsJob Insights { get; }
+    public PageToolHub Hub { get; } = new();
+    public ScreenHelpService ScreenHelp { get; }
 
     public AdefHelpDeskUsers Admin { get; private set; } = null!;
     public AdefHelpDeskUsers StaffUser { get; private set; } = null!;
@@ -131,7 +134,8 @@ public sealed class NextGenHarness
         Kb = new KnowledgeStore(Factory);
         AiLog = new AiLogWriter(LogStore, Factory);
         Clients = new AiClientProvider(Settings, _ => Ai);
-        Agent = new SupportAgent(Clients, Kb, Settings, AiLog, Config);
+        ScreenHelp = new ScreenHelpService(Factory, Settings, Kb, LogStore, Hub, Config);
+        Agent = new SupportAgent(Clients, Kb, Settings, AiLog, Config, ScreenHelp);
         Router = new TicketRouter(Clients, Roles, Settings, Factory, AiLog, Config);
         Lifecycle = new TicketLifecycle(Factory, Settings, Router, Roles, Config);
         Conversations = new ConversationService(Factory, Settings, Agent, Lifecycle, Kb, Config);

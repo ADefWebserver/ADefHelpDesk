@@ -45,7 +45,7 @@
                 <ChildContent>
                     <RadzenSplitButtonItem Text="Clear Search" Value="Clear" />
                 </ChildContent>
-            </RadzenSplitButton> <RadzenTextBox @bind-Value=@SearchString Placeholder="Ticket # Or Search Text" />
+            </RadzenSplitButton> <RadzenTextBox @bind-Value=@SearchString Placeholder="Ticket # Or Search Text" data-ai-id="ticket-search-box" />
             @if (IsAdmin)
             {
                 @* Staff start with the tickets of their own roles. Nobody loses access: one click shows every ticket. *@
@@ -62,7 +62,7 @@
     </div>
     <div class="row">
         <div class="col-xl-10 col-lg-10 py-2">
-            <RadzenDataGrid @ref="grid" Data="@_TaskSearchResult.taskList" Count="@count"
+            <RadzenDataGrid @ref="grid" Data="@_TaskSearchResult.taskList" Count="@count" data-ai-id="ticket-list" data-ai-label="Your tickets"
                         TItem="DTOTask" LoadData="@LoadData" FilterMode="FilterMode.Simple"
                         PageSizeOptions="@pageSizeOptions" AllowFiltering="true"
                         AllowPaging="true" AllowSorting="true" AllowColumnResize="true">

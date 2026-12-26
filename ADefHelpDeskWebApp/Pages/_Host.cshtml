@@ -7,4 +7,10 @@
     Layout = "_Layout";
 }
 
-<component type="typeof(App)" render-mode="ServerPrerendered" />
+@{
+    // Read here, where the request is reliable, and passed to the app: a consent to screen help
+    // records the customer's IP address and browser.
+    string clientIp = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "";
+    string clientUserAgent = HttpContext.Request.Headers.UserAgent.ToString();
+}
+<component type="typeof(App)" render-mode="ServerPrerendered" param-ClientIp="clientIp" param-ClientUserAgent="clientUserAgent" />

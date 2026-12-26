@@ -78,6 +78,9 @@
 		<None Update="SystemFiles\MissingFile.html">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
+		<None Update="SystemFiles\PrivacyStatement-NextGen.txt">
+			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
+		</None>
 		<None Update="SystemFiles\PrivacyStatement.txt">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>

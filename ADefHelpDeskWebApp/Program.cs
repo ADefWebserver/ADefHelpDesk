@@ -233,6 +233,36 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Staff.InsightsJob>();
             builder.Services.AddHostedService<ADefHelpDeskWebApp.NextGen.NextGenWorker>();
 
+            // Screen help: consent, listed sites, page tools
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.ScreenHelp.PageToolHub>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.ScreenHelp.IScreenHelpService>(sp => sp.GetRequiredService<ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService>());
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.IPageToolSource>(sp => sp.GetRequiredService<ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService>());
+            builder.Services.AddScoped<ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState>();
+
+            // The customer's real IP address is recorded with a consent. Forwarded headers are
+            // trusted only from the proxies and networks named in configuration.
+            builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
+            {
+                options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor;
+
+                foreach (string proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>())
+                {
+                    if (System.Net.IPAddress.TryParse(proxy, out var address))
+                    {
+                        options.KnownProxies.Add(address);
+                    }
+                }
+
+                foreach (string network in builder.Configuration.GetSection("ForwardedHeaders:KnownNetworks").Get<string[]>() ?? Array.Empty<string>())
+                {
+                    if (System.Net.IPNetwork.TryParse(network, out var parsed))
+                    {
+                        options.KnownIPNetworks.Add(parsed);
+                    }
+                }
+            });
+
             // MCP: personal access tokens, two endpoints, rate limit
             ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.AddHelpDeskMcp(builder.Services);
 
@@ -269,6 +299,8 @@ namespace ADefHelpDeskWebApp
                 });
             }
 
+            app.UseForwardedHeaders();
+
             // While an upgrade is pending the database does not match this code:
             // APIs answer 503 until the wizard has finished.
             app.Use(async (context, next) =>
@@ -292,6 +324,9 @@ namespace ADefHelpDeskWebApp
             app.UseStaticFiles();
             app.UseCookiePolicy();
 
+            // Cross-origin access for /screen-help only, and only for sites listed in the knowledgebase
+            ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpEndpoints.UseScreenHelpCors(app);
+
             // An MCP endpoint that is switched off answers 404, before anyone is asked to sign in
             ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.UseHelpDeskMcpSwitches(app);
 
@@ -304,6 +339,9 @@ namespace ADefHelpDeskWebApp
             app.MapDefaultEndpoints();
 
             app.MapControllers();
+
+            // The endpoints another listed site's page talks to
+            ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpEndpoints.MapScreenHelp(app);
 
             // /mcp/customer and /mcp/admin
             ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.MapHelpDeskMcp(app);

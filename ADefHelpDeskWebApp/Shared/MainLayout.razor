@@ -14,6 +14,8 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 @inject ADefHelpDeskWebApp.Upgrade.UpgradeGate UpgradeGate
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState ScreenHelpState
+@implements IDisposable
 <RadzenDialog />
 <RadzenNotification />
 <RadzenTooltip />
@@ -46,6 +48,11 @@
         </RadzenContentContainer>
     </ChildContent>
 </RadzenBody>
+@if (ScreenHelpState.DockedTaskId != null)
+{
+    @* While screen help is allowed the chat is docked here, so it stays open when the customer moves to another page *@
+    <ADefHelpDeskWebApp.Pages.NextGen.CustomerChat @key="ScreenHelpState.DockedTaskId" TaskId="@ScreenHelpState.DockedTaskId" Docked="true" />
+}
 <RadzenFooter>
     <ChildContent>
         <FooterControl />
@@ -54,6 +61,18 @@
 @code {
     RadzenBody body0;
     bool bodyExpanded = true;
+
+    protected override void OnInitialized()
+    {
+        ScreenHelpState.Changed += OnScreenHelpChanged;
+    }
+
+    void OnScreenHelpChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        ScreenHelpState.Changed -= OnScreenHelpChanged;
+    }
 
     // The home page hosts the install and upgrade wizard (see Index.razor)
     bool IsHomePage

@@ -98,7 +98,7 @@
 		// Descriptions, catch-all and permissions live in a side table
 		try
 		{
-			colAiRoles = _AiRoleService.GetAllAsync().GetAwaiter().GetResult().ToList();
+			colAiRoles = Task.Run(() => _AiRoleService.GetAllAsync()).GetAwaiter().GetResult().ToList();
 		}
 		catch
 		{

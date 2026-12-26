@@ -30,7 +30,7 @@
                         <label for="Title" class="control-label" style="font-weight: bold">First Name: </label>
                     </td>
                     <td>
-                        <input size="50" id="FirstName" class="form-control" @bind="strFirstName" />
+                        <input size="50" id="FirstName" data-ai-id="profile-first-name" class="form-control" @bind="strFirstName" />
                     </td>
                 </tr>
                 <tr>
@@ -38,7 +38,7 @@
                         <label for="Title" class="control-label" style="font-weight: bold">Last Name: </label>
                     </td>
                     <td>
-                        <input size="50" id="LastName" class="form-control" @bind="strLastName" />
+                        <input size="50" id="LastName" data-ai-id="profile-last-name" class="form-control" @bind="strLastName" />
                     </td>
                 </tr>
                 <tr>
@@ -46,7 +46,7 @@
                         <label for="Title" class="control-label" style="font-weight: bold">Email Address: </label>
                     </td>
                     <td>
-                        <input size="50" type="email" id="Email" class="form-control" @bind="strEmail" />
+                        <input size="50" type="email" id="Email" data-ai-id="profile-email" class="form-control" @bind="strEmail" />
                     </td>
                 </tr>
                 @if (hasPassword)

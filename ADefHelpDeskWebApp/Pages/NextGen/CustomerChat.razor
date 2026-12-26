@@ -5,6 +5,10 @@
 @inject NextGenSettings _Settings
 @inject NavigationManager NavigationManager
 @inject IJSRuntime JSRuntime
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.IScreenHelpService _ScreenHelp
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState _ScreenState
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.PageToolHub _PageToolHub
+@implements IDisposable
 
 @* The customer's side of a conversation. Used on the home page and, during screen help, in the docked panel. *@
 <div class="ng-chat @(Docked ? "ng-chat-docked" : "")">
@@ -18,8 +22,21 @@
         <p>@ScreenText.NotSignedIn</p>
         <a class="btn btn-primary" href="Identity/Account/Login">Sign in</a>
     }
+    else if (!Docked && _ScreenState.DockedTaskId != null)
+    {
+        @* Screen help is on: the conversation lives in the docked panel, so it stays open on every page *@
+        <h2>@ScreenText.ChatTitle</h2>
+        <p>Your conversation continues in the panel at the bottom right of the page.</p>
+    }
     else
     {
+        @if (Session != null)
+        {
+            <div class="ng-help-bar" role="status">
+                <span>@AiName is helping you on @(Session.IsHelpDesk ? "this page" : Session.SiteOrigin)</span>
+                <RadzenButton Text="Stop" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@StopScreenHelp" />
+            </div>
+        }
         @if (View == null)
         {
             <h2 id="ng-chat-title">@ScreenText.ChatTitle</h2>
@@ -95,6 +112,38 @@
             </div>
         }
 
+        @if (ConsentSite != null)
+        {
+            @* Nothing is allowed until the customer ticks the box and clicks Allow, and the approval has been recorded *@
+            <RadzenCard Style="margin-bottom: 12px; border: 2px solid #1b6ec2">
+                <b>Let @AiName help you on the page?</b>
+                @if (Sites.Count > 1)
+                {
+                    <div style="margin: 8px 0">
+                        <RadzenDropDown @bind-Value=@ConsentSite Data=@Sites TextProperty="Origin" TValue="ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite" Style="width: 100%" />
+                    </div>
+                }
+                <p style="margin: 8px 0">@ScreenText.Consent(AiName, ConsentSite.IsHelpDesk ? "this help desk" : ConsentSite.Origin)</p>
+                <div>
+                    <RadzenCheckBox @bind-Value=@ConsentTicked Name="NgConsent" TValue="bool" />
+                    <RadzenLabel Text="I allow this" Component="NgConsent" Style="margin-left: 8px" />
+                </div>
+                <div style="margin-top: 10px">
+                    <RadzenButton Text="Allow" ButtonStyle="ButtonStyle.Success" Disabled="@(!ConsentTicked || Busy)" Click="@AllowScreenHelp" />
+                    <RadzenButton Text="No thanks" ButtonStyle="ButtonStyle.Light" Click="@(() => ConsentSite = null)" Style="margin-left: 8px" />
+                </div>
+            </RadzenCard>
+        }
+
+        @if (PairingLink != null)
+        {
+            <RadzenCard Style="margin-bottom: 12px">
+                <p style="margin-bottom: 8px">Open the site in a new tab. @AiName will help you there, and this chat stays open here.</p>
+                <a class="btn btn-primary" href="@PairingLink" target="_blank" rel="noopener">Open @Session?.SiteOrigin</a>
+                <small style="margin-left: 10px">The link works once, for 2 minutes.</small>
+            </RadzenCard>
+        }
+
         @if (NeedsRetry && !Busy)
         {
             <RadzenButton Text="Try again" Icon="refresh" Click="@Retry" Style="margin-bottom: 10px" />
@@ -139,6 +188,10 @@
                 @if (View.State == AiTicketState.Chatting)
                 {
                     <RadzenButton Text="Send to the team" Icon="support_agent" ButtonStyle="ButtonStyle.Secondary" Click="@SendToTeam" Style="margin-left: 8px" />
+                    @if (Sites.Count > 0 && Session == null && ConsentSite == null)
+                    {
+                        <RadzenButton Text="Show me on the page" Icon="ads_click" ButtonStyle="ButtonStyle.Light" Click="@AskConsent" Style="margin-left: 8px" />
+                    }
                 }
             </div>
         }
@@ -170,6 +223,16 @@
     IReadOnlyList<OpenTicket> OpenTickets = new List<OpenTicket>();
     bool StartAllowed = true;
 
+    // ---- Screen help ----
+    IReadOnlyList<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite> Sites = new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
+    ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenSessionInfo Session;
+    ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite ConsentSite;
+    bool ConsentTicked = false;
+    string PairingLink;
+    DateTime? PairingUntil;
+    Func<string, string, Task<string>> PageRunner;
+    int PageRunnerTaskId;
+
     // The id of the message being sent. Kept for Try again, so the message is never saved twice.
     Guid PendingId = Guid.Empty;
     string PendingText = "";
@@ -178,8 +241,11 @@
     bool NeedsRetry => (View != null && View.NeedsRetry) || (View == null && PendingId != Guid.Empty && PendingText != "");
     bool CanType => View == null ? StartAllowed : View.CanType;
 
+    void OnScreenStateChanged() => InvokeAsync(StateHasChanged);
+
     protected override async Task OnInitializedAsync()
     {
+        _ScreenState.Changed += OnScreenStateChanged;
         Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
         AiName = (await _Settings.GetAsync()).AiName;
 
@@ -192,9 +258,208 @@
 
             await RefreshStartAsync();
             ApplyView();
+            await RefreshScreenHelpAsync();
         }
 
         Loaded = true;
+    }
+
+    async Task RefreshScreenHelpAsync()
+    {
+        try
+        {
+            Sites = View != null && View.State == AiTicketState.Chatting ? await _ScreenHelp.ListSitesAsync() : new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
+            Session = View != null ? await _ScreenHelp.ActiveAsync(Actor, View.TaskId) : null;
+        }
+        catch (Exception)
+        {
+            Sites = new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
+            Session = null;
+        }
+
+        if (Session == null)
+        {
+            // Ended (solved, sent to the team, stopped, expired, or the site is no longer listed)
+            PairingLink = null;
+            ReleasePage();
+
+            if (Docked)
+            {
+                _ScreenState.Undock();
+            }
+        }
+        else if (Session.IsHelpDesk && Docked)
+        {
+            ConnectPage();
+        }
+        else if (!Session.IsHelpDesk)
+        {
+            if (Session.Connected)
+            {
+                PairingLink = null;
+            }
+            else if (PairingUntil.HasValue && DateTime.UtcNow > PairingUntil.Value)
+            {
+                // The site has no script, or blocks it: the code was never used
+                PairingLink = null;
+                Notice = ScreenText.SiteNotReady(Session.SiteOrigin);
+                NoticeIsProblem = true;
+                await _ScreenHelp.RevokeAsync(Actor, View.TaskId);
+                Session = null;
+            }
+        }
+    }
+
+    void AskConsent()
+    {
+        ConsentTicked = false;
+        ConsentSite = Sites.FirstOrDefault();
+    }
+
+    async Task AllowScreenHelp()
+    {
+        if (ConsentSite == null || !ConsentTicked || View == null)
+        {
+            return;
+        }
+
+        Busy = true;
+        var site = ConsentSite;
+        var grant = await _ScreenHelp.GrantAsync(Actor, View.TaskId, site.Origin, _ScreenState.Client.IpAddress, _ScreenState.Client.UserAgent, ScreenText.ConsentTextVersion);
+        ConsentSite = null;
+        Busy = false;
+
+        if (!grant.Ok)
+        {
+            Notice = grant.Message ?? "No permission was given.";
+            NoticeIsProblem = true;
+            return;
+        }
+
+        if (site.IsHelpDesk)
+        {
+            // The chat moves to the docked panel, which stays open on every page
+            _ScreenState.Dock(View.TaskId);
+            return;
+        }
+
+        // Another listed site: the code travels after the #, which browsers do not send to servers
+        PairingLink = site.Origin + "/#adhd-help=" + Uri.EscapeDataString(grant.PairingCode ?? "");
+        PairingUntil = DateTime.UtcNow.Add(ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService.CodeLength);
+        await RefreshScreenHelpAsync();
+    }
+
+    async Task StopScreenHelp()
+    {
+        if (View != null)
+        {
+            await _ScreenHelp.RevokeAsync(Actor, View.TaskId);
+        }
+
+        await RefreshScreenHelpAsync();
+        Notice = "Stopped. " + AiName + " can no longer see or use the page.";
+        NoticeIsProblem = false;
+    }
+
+    // The docked panel is the customer's page for the AI's page tools
+    void ConnectPage()
+    {
+        if (PageRunner != null || View == null)
+        {
+            return;
+        }
+
+        PageRunnerTaskId = View.TaskId;
+        PageRunner = RunPageToolAsync;
+        _PageToolHub.Register(PageRunnerTaskId, PageRunner);
+        _ = RegisterWebMcpAsync();
+    }
+
+    async Task RegisterWebMcpAsync()
+    {
+        try
+        {
+            // WebMCP offers the same tools to the browser's own agent, only after consent
+            if ((await _Settings.GetAsync()).WebMcpEnabled)
+            {
+                await JSRuntime.InvokeAsync<bool>("adhdWebMcp.register", AiName);
+            }
+        }
+        catch (Exception)
+        {
+            // An unsupported browser shows no error
+        }
+    }
+
+    void ReleasePage()
+    {
+        if (PageRunner != null)
+        {
+            _PageToolHub.Unregister(PageRunnerTaskId, PageRunner);
+            PageRunner = null;
+            _ = InvokeAsync(async () =>
+            {
+                try
+                {
+                    await JSRuntime.InvokeVoidAsync("adhdWebMcp.unregister");
+                }
+                catch (Exception)
+                {
+                    // The page is gone
+                }
+            });
+        }
+    }
+
+    async Task<string> RunPageToolAsync(string tool, string argumentsJson)
+    {
+        if (tool == "page_navigate")
+        {
+            // On the help desk: home, my tickets, a ticket of theirs, profile. Nothing else.
+            string page = "";
+            try
+            {
+                using var doc = System.Text.Json.JsonDocument.Parse(argumentsJson);
+                page = doc.RootElement.TryGetProperty("page", out var value) ? (value.GetString() ?? "") : "";
+            }
+            catch (Exception)
+            {
+                page = "";
+            }
+
+            string url = null;
+            page = page.Trim().ToLowerInvariant();
+
+            if (page == "home") { url = ""; }
+            else if (page == "my-tickets" || page == "my tickets" || page == "tickets") { url = "tickets"; }
+            else if (page == "profile") { url = "profilecontrol"; }
+            else if (page.StartsWith("ticket:") && int.TryParse(page.Substring(7), out int ticketId)
+                && (await _Conversations.ListMineAsync(Actor, false)).Any(x => x.TaskId == ticketId))
+            {
+                url = "tickets/" + ticketId;
+            }
+
+            if (url == null)
+            {
+                return "{\"ok\":false,\"error\":\"That page cannot be opened for the customer. Use home, my-tickets, profile or ticket:<number> of one of their tickets.\"}";
+            }
+
+            await InvokeAsync(() => NavigationManager.NavigateTo(url));
+            return "{\"ok\":true}";
+        }
+
+        return await JSRuntime.InvokeAsync<string>("adhdPageTools.runJson", tool, argumentsJson);
+    }
+
+    public void Dispose()
+    {
+        _ScreenState.Changed -= OnScreenStateChanged;
+
+        if (PageRunner != null)
+        {
+            _PageToolHub.Unregister(PageRunnerTaskId, PageRunner);
+            PageRunner = null;
+        }
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -331,6 +596,7 @@
 
         await RefreshStartAsync();
         ApplyView();
+        await RefreshScreenHelpAsync();
 
         if (!string.IsNullOrEmpty(result.Message))
         {
@@ -362,6 +628,7 @@
         Busy = false;
         await RefreshStartAsync();
         ApplyView();
+        await RefreshScreenHelpAsync();
         await ConversationChanged.InvokeAsync(View);
     }
 
@@ -371,6 +638,7 @@
         PendingId = Guid.Empty;
         Text = "";
         ApplyView();
+        await RefreshScreenHelpAsync();
         await ConversationChanged.InvokeAsync(View);
     }
 

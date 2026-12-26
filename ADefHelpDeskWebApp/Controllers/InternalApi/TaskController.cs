@@ -621,7 +621,12 @@ namespace AdefHelpDeskBase.Controllers
             // The ticket is gone: delete its ticket log and AI log too
             try
             {
-                ADefHelpDeskWebApp.Logging.LogStores.Current?.DeleteTicketAsync(TaskId).GetAwaiter().GetResult();
+                var objLogStore = ADefHelpDeskWebApp.Logging.LogStores.Current;
+                if (objLogStore != null)
+                {
+                    // Task.Run: this method is called from pages, and blocking on the render thread would deadlock
+                    Task.Run(() => objLogStore.DeleteTicketAsync(TaskId)).GetAwaiter().GetResult();
+                }
             }
             catch (Exception ex)
             {

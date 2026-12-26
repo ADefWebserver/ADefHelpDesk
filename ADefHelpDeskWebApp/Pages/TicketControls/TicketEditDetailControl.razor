@@ -71,7 +71,7 @@
         @if (((@IsAdmin) && (@SelectedTaskDetail.contentType != "EML")) || (@SelectedTaskDetail.detailId == -1))
         {
             <div>
-                <RadzenTextArea @bind-Value=SelectedTaskDetail.description Cols="60" Rows="5" />
+                <RadzenTextArea @bind-Value=SelectedTaskDetail.description Cols="60" Rows="5" data-ai-id="ticket-comment-box" data-ai-label="Comment" />
             </div>
         }
         @if ((@IsAdmin) && (@SelectedTaskDetail.detailType == "Work"))

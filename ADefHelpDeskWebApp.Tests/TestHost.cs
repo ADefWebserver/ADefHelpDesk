@@ -77,7 +77,20 @@ public sealed class FaultyLogStore(ILogStore inner) : ILogStore
     public Task<LogPage<TicketLogRow>> ReadTicketAsync(int taskId, int pageSize, string? continuation, CancellationToken ct = default) => inner.ReadTicketAsync(taskId, pageSize, continuation, ct);
     public Task<LogPage<SystemLogRow>> ReadSystemAsync(SystemLogQuery query, string? continuation, CancellationToken ct = default) => inner.ReadSystemAsync(query, continuation, ct);
     public Task<LogPage<AiLogRow>> ReadAiAsync(int taskId, int pageSize, string? continuation, CancellationToken ct = default) => inner.ReadAiAsync(taskId, pageSize, continuation, ct);
-    public Task WriteConsentAsync(ConsentRecord record, CancellationToken ct = default) => inner.WriteConsentAsync(record, ct);
+    /// <summary>When true, consent records cannot be written.</summary>
+    public bool FailConsent { get; set; }
+    public List<ConsentRecord> Consents { get; } = new();
+
+    public async Task WriteConsentAsync(ConsentRecord record, CancellationToken ct = default)
+    {
+        if (FailConsent)
+        {
+            throw new IOException("Storage is not reachable (test).");
+        }
+
+        await inner.WriteConsentAsync(record, ct);
+        Consents.Add(record);
+    }
     public Task DeleteTicketAsync(int taskId, CancellationToken ct = default) => inner.DeleteTicketAsync(taskId, ct);
     public Task<long> CountLegacyAsync(LogTable table, CancellationToken ct = default) => inner.CountLegacyAsync(table, ct);
 }

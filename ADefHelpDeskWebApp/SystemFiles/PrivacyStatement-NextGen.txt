@@ -1,0 +1,8 @@
+<h4>Our AI assistant</h4>
+
+Questions you ask here are answered by [AI NAME], an AI assistant, not a person. We send your question, the conversation and matching help pages to [AI PROVIDER] to write the answer. We don't add your name, email address or phone number, but anything you type is sent, so please don't include sensitive details. When our staff teach the assistant, their messages and files are sent too.
+<br><br>
+We keep a log of what the assistant searched for and read. If you use the speech button, your browser may send your voice to its maker to turn it into text.
+<br><br>
+If you allow the assistant to help you on a page, we record which site, your username, your IP address, your browser and the time. It can't see your passwords. You can stop it at any time. We keep these records indefinitely.
+<br><br>

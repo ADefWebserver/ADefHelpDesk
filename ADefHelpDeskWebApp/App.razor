@@ -1,4 +1,5 @@
 ﻿@using ADefHelpDeskWebApp.Shared
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState ScreenHelpState
 <CascadingAuthenticationState>
     <Router AppAssembly="@typeof(App).Assembly">
         <Found Context="routeData">
@@ -13,3 +14,16 @@
         </NotFound>
     </Router>
 </CascadingAuthenticationState>
+@code {
+    /// <summary>The customer's IP address, read in _Host.cshtml.</summary>
+    [Parameter] public string ClientIp { get; set; }
+
+    /// <summary>The customer's browser, read in _Host.cshtml.</summary>
+    [Parameter] public string ClientUserAgent { get; set; }
+
+    protected override void OnInitialized()
+    {
+        string userAgent = ClientUserAgent ?? "";
+        ScreenHelpState.Client = new ADefHelpDeskWebApp.NextGen.ScreenHelp.ClientInfo(ClientIp ?? "", userAgent.Length > 400 ? userAgent.Substring(0, 400) : userAgent);
+    }
+}
