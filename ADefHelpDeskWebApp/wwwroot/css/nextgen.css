@@ -18,3 +18,6 @@
 .kb-page table { border-collapse: collapse; }
 .kb-page td, .kb-page th { border: 1px solid #ccc; padding: 4px 8px; }
 .ng-panel-thread { max-height: 45vh; overflow-y: auto; margin-bottom: 10px; }
+/* For labels that only screen readers need (the bundled Bootstrap predates this class) */
+.visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: -1px !important;
+    overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
