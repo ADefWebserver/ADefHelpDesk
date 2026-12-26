@@ -9,6 +9,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AdefHelpDesk.AppHost", "Ade
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "AdefHelpDesk.ServiceDefaults", "AdefHelpDesk.ServiceDefaults\AdefHelpDesk.ServiceDefaults.csproj", "{02721473-11EA-45E7-B6D3-B211C9A972FA}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ADefHelpDeskWebApp.Tests", "ADefHelpDeskWebApp.Tests\ADefHelpDeskWebApp.Tests.csproj", "{CF9A1452-0D01-4E5E-8C07-7601326A4E11}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -55,6 +57,18 @@ Global
 		{02721473-11EA-45E7-B6D3-B211C9A972FA}.Release|x64.Build.0 = Release|Any CPU
 		{02721473-11EA-45E7-B6D3-B211C9A972FA}.Release|x86.ActiveCfg = Release|Any CPU
 		{02721473-11EA-45E7-B6D3-B211C9A972FA}.Release|x86.Build.0 = Release|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Debug|x64.Build.0 = Debug|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Debug|x86.Build.0 = Debug|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Release|x64.ActiveCfg = Release|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Release|x64.Build.0 = Release|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Release|x86.ActiveCfg = Release|Any CPU
+		{CF9A1452-0D01-4E5E-8C07-7601326A4E11}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

@@ -31,8 +31,79 @@ using AdefHelpDeskBase.Models.DataContext;
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
 
+/// <summary>Who is asking for an attachment. Decides whether hidden comments' files may be returned.</summary>
+public enum FileCaller
+{
+    /// <summary>Someone holding only a ticket link (id and password). Visible comments only.</summary>
+    TicketLink,
+    /// <summary>A staff member on the ticket page, checked by the caller.</summary>
+    Staff,
+    /// <summary>An API account with the GetFile permission.</summary>
+    Api
+}
+
 public static class FileUtility
 {
+    public const string FilesContainerName = "adefhelpdesk-files";
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _privateContainers = new();
+
+    #region public static BlobContainerClient GetFilesContainer(string storageConnectionString)
+    /// <summary>
+    /// The one place that opens the attachment container. The container is private:
+    /// it is created without public access, and an existing container has public
+    /// access removed once per application start.
+    /// </summary>
+    public static BlobContainerClient GetFilesContainer(string storageConnectionString)
+    {
+        BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
+        BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient(FilesContainerName);
+
+        if (!_privateContainers.ContainsKey(blobContainerClient.Uri.AbsoluteUri))
+        {
+            blobContainerClient.CreateIfNotExists(PublicAccessType.None);
+            blobContainerClient.SetAccessPolicy(PublicAccessType.None);
+            _privateContainers[blobContainerClient.Uri.AbsoluteUri] = true;
+        }
+
+        return blobContainerClient;
+    }
+    #endregion
+
+    #region public static string ContainedPath(string rootFolder, string relativePath)
+    /// <summary>
+    /// Returns the full path of relativePath inside rootFolder, or null when the
+    /// path is empty, rooted, or would leave the folder.
+    /// </summary>
+    public static string ContainedPath(string rootFolder, string relativePath)
+    {
+        if (string.IsNullOrWhiteSpace(relativePath) || relativePath.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            string root = Path.GetFullPath(rootFolder);
+            if (!root.EndsWith(Path.DirectorySeparatorChar))
+            {
+                root += Path.DirectorySeparatorChar;
+            }
+
+            if (Path.IsPathRooted(relativePath))
+            {
+                return null;
+            }
+
+            string full = Path.GetFullPath(Path.Combine(root, relativePath));
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+    #endregion
+
     #region public static string UploadFile(IFormFile objFile, string strUploadedFileName, string ConnectionString)
     public static string UploadFile(IFormFile objFile, string strUploadedFileName, string ConnectionString)
     {
@@ -43,14 +114,7 @@ public static class FileUtility
             // Retrieve the connection string for use with the application. 
             string storageConnectionString = objGeneralSettings.AzureStorageConnection;
 
-            // Create a BlobServiceClient object which will be used to create a container client.
-            BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
-
-            // Ensure there is a AdefHelpDesk Container
-            BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient("adefhelpdesk-files");
-
-            // Ensure the container exists
-            blobContainerClient.CreateIfNotExists(PublicAccessType.Blob);
+            BlobContainerClient blobContainerClient = GetFilesContainer(storageConnectionString);
 
             // Get a reference to the blob address, then upload the file to the blob.
             // Use the value of localFileName for the blob name.

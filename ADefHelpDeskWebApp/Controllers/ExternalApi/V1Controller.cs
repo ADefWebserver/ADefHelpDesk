@@ -1153,7 +1153,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             paramDTOFileParameter.taskId = paramDTOAPIFile.taskId;
             paramDTOFileParameter.ticketPassword = paramDTOAPIFile.ticketPassword;
 
-            var fileResult = FilesController.ReturnFileMethod(paramDTOFileParameter, _SystemFiles, GetConnectionString());
+            var fileResult = FilesController.ReturnFileMethod(paramDTOFileParameter, _SystemFiles, GetConnectionString(), FileCaller.Api);
             return fileResult;
         }
         #endregion

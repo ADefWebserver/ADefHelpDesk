@@ -1,4 +1,4 @@
-//
+﻿//
 // ADefHelpDesk.com
 // Copyright (c) 2024
 // by Michael Washington
@@ -93,17 +93,22 @@ namespace AdefHelpDeskBase.Controllers
             // Process all Files
             foreach (var file in form.Files)
             {
-                // Process file
+                // Only the file name is used, never a folder from the caller,
+                // and only text files may be replaced
+                var filename = Path.GetFileName((file.FileName ?? "").Replace("\"", "").Replace('\\', '/'));
+                var fullPath = FileUtility.ContainedPath(_SystemFiles, filename);
+
+                if (fullPath == null || !string.Equals(Path.GetExtension(filename), ".txt", StringComparison.OrdinalIgnoreCase))
+                {
+                    return BadRequest("Only .txt files can be uploaded to the system files folder.");
+                }
+
                 using (var readStream = file.OpenReadStream())
                 {
-                    var filename = file.FileName.Replace("\"", "").ToString();
-
-                    filename = _SystemFiles + $@"\{filename}";
-
                     //Save file to harddrive
-                    using (FileStream fs = System.IO.File.Create(filename))
+                    using (FileStream fs = System.IO.File.Create(fullPath))
                     {
-                        file.CopyTo(fs);
+                        readStream.CopyTo(fs);
                         fs.Flush();
                     }
                 }

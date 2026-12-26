@@ -405,14 +405,8 @@ namespace ADefHelpDeskWebApp.Classes
 
             try
             {
-                // Create a BlobServiceClient object which will be used to create a container client.
-                BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
-
-                // Get a reference to a container named "adefhelpdesk-files" and then create it
-                BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient("adefhelpdesk-files");
-
-                // Create the container if it does not exist
-                blobContainerClient.CreateIfNotExists(PublicAccessType.Blob);
+                // Create the private container if it does not exist
+                FileUtility.GetFilesContainer(storageConnectionString);
             }
             catch (Exception ex)
             {

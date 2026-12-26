@@ -31,9 +31,19 @@ namespace ADefHelpDeskWebApp.Classes
         {
         }
 
+        /// <summary>Set by tests only: receives (to, subject, body) instead of sending.</summary>
+        internal static Action<string, string, string> TestSink;
+
         #region public static string SendMail(bool SendAsync, string DefaultConnection, string MailTo, string MailToDisplayName, string Cc, string Bcc, string ReplyTo, string Header, string Subject, string Body)
         public static string SendMail(bool SendAsync, string DefaultConnection, string MailTo, string MailToDisplayName, string Cc, string Bcc, string ReplyTo, string Header, string Subject, string Body)
         {
+            // Tests replace the sender so that no SMTP server is needed
+            if (TestSink != null)
+            {
+                TestSink(MailTo, Subject, Body);
+                return "";
+            }
+
             GeneralSettings GeneralSettings = new GeneralSettings(DefaultConnection);
 
             if (GeneralSettings.SMTPServer.Trim().Length == 0)

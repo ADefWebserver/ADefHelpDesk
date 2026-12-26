@@ -135,7 +135,7 @@
 
     private void LogIn()
     {
-        NavigationManager.NavigateTo("Authentication/logincontrol", forceLoad: true);
+        NavigationManager.NavigateTo($"Identity/Account/Login?returnUrl={Uri.EscapeDataString(new Uri(NavigationManager.Uri).PathAndQuery)}", forceLoad: true);
     }
     // Utility
 

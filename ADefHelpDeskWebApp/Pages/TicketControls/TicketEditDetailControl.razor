@@ -89,13 +89,13 @@
         @if ((!@IsAdmin) && (@SelectedTaskDetail.contentType != "EML") && (@SelectedTaskDetail.detailId > -1) && (@SelectedTaskDetail.detailType != "Work"))
         {
             <div style="height: 200px; width: 50%;">
-                @((MarkupString)SelectedTaskDetail.description)
+                @((MarkupString)HtmlCleaner.Clean(SelectedTaskDetail.description))
             </div>
         }
         @if ((@SelectedTaskDetail.contentType == "EML") && (@SelectedTaskDetail.detailType != "Work"))
         {
             <div>
-                @((MarkupString)SelectedTaskDetail.emailDescription)
+                @((MarkupString)HtmlCleaner.Clean(SelectedTaskDetail.emailDescription))
             </div>
             <div>
                 @if (@showWaitAttachmentGraphic)
@@ -244,8 +244,6 @@
             showWaitAttachmentGraphic = true;
             StateHasChanged();
 
-            var url = new Uri($"{NavigationManager.BaseUri}api/Files/ReturnFile");
-
             var request = new DTOFileParameter();
             request.attachmentID = paramAttachment.attachmentID;
             request.emailFileName = paramAttachment.fileName;
@@ -254,18 +252,18 @@
             request.taskId = SelectedTask.taskId ?? -1;
             request.ticketPassword = SelectedTask.ticketPassword;
 
-            var myContent = JsonConvert.SerializeObject(request);
-            var buffer = System.Text.Encoding.UTF8.GetBytes(myContent);
-            var byteContent = new ByteArrayContent(buffer);
-            byteContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
+            // Staff may download files of hidden comments. Everyone else is
+            // treated as holding only the ticket link.
+            var caller = IsAdmin ? FileCaller.Staff : FileCaller.TicketLink;
+            string systemFiles = System.IO.Path.Combine(_IWebHostEnvironment.ContentRootPath, "SystemFiles");
 
-            var response = await client.PostAsync(url, byteContent);
-            var fileName = response.Content.Headers.ContentDisposition.FileNameStar;
+            var file = await Task.Run(() => FilesController.ReturnFileMethod(request, systemFiles, strDefaultConnection, caller));
+            var fileName = file.FileName;
 
             showWaitAttachmentGraphic = false;
             StateHasChanged();
 
-            using (var stream = await response.Content.ReadAsStreamAsync())
+            using (var stream = new MemoryStream(file.Buffer ?? new byte[0]))
             {
                 using var streamRef = new DotNetStreamReference(stream: stream);
                 await JSRuntime.InvokeVoidAsync("downloadFileFromStream", fileName, streamRef);
@@ -301,6 +299,13 @@
             bool IsSuperUser = false;
             string strCurrentUser = "[Unauthenticated]";
 
+            // Use the real signed-in user
+            if (CurrentUser.Identity.IsAuthenticated && objCurrentUser.userId > 0)
+            {
+                strCurrentUser = CurrentUser.Identity.Name;
+                IsSuperUser = UtilitySecurity.IsSuperUser(strCurrentUser, strDefaultConnection);
+            }
+
             // Get File
             await ReadFileIntoMemory();
 
@@ -318,7 +323,7 @@
             SelectedTaskDetail.sendEmails = paramSendEmails;
 
             // If this is entered by the requester always send emails
-            if (SelectedTaskDetail.userId == objCurrentUser.userId)
+            if ((objCurrentUser.userId > 0) && (SelectedTask.requesterUserId == objCurrentUser.userId))
             {
                 SelectedTask.sendEmails = true;
                 SelectedTaskDetail.sendEmails = true;

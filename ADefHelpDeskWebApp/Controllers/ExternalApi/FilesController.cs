@@ -1,4 +1,4 @@
-//
+﻿//
 // ADefHelpDesk.com
 // Copyright (c) 2024
 // by Michael Washington
@@ -108,7 +108,7 @@ namespace ADefHelpDeskWebApp.Controllers
         [HttpPost("ReturnFile")]
         public FileContentResult ReturnFile([FromBody] DTOFileParameter paramDTOFileParameter)
         {
-            var fileResult = ReturnFileMethod(paramDTOFileParameter, _SystemFiles, GetConnectionString());
+            var fileResult = ReturnFileMethod(paramDTOFileParameter, _SystemFiles, GetConnectionString(), FileCaller.TicketLink);
             return File(fileResult.Buffer, "application/octet-stream", fileResult.FileName);
         }
         #endregion
@@ -144,11 +144,11 @@ namespace ADefHelpDeskWebApp.Controllers
 
             try
             {
-                // Construct path
-                string FullPath = Path.Combine(_SystemFiles, paramDTONode.data);
+                // Construct path. It must stay inside the system files folder.
+                string FullPath = FileUtility.ContainedPath(_SystemFiles, paramDTONode?.data);
 
                 // Get file
-                if (System.IO.File.Exists(FullPath))
+                if (FullPath != null && System.IO.File.Exists(FullPath))
                 {
                     objDTOResponse.isSuccess = true;
                     objDTOResponse.message = System.IO.File.ReadAllText(FullPath);
@@ -165,142 +165,120 @@ namespace ADefHelpDeskWebApp.Controllers
         }
         #endregion
 
-        #region public static DTOFile ReturnFileMethod(DTOFileParameter paramDTOFileParameter, string _SystemFiles, string ConnectionString)
-        public static DTOFile ReturnFileMethod(DTOFileParameter paramDTOFileParameter, string _SystemFiles, string ConnectionString)
+        #region public static DTOFile ReturnFileMethod(DTOFileParameter paramDTOFileParameter, string _SystemFiles, string ConnectionString, FileCaller caller)
+        /// <summary>
+        /// Returns an attachment. The ticket (id and password), the detail and the
+        /// attachment must belong together. A mismatch gives the same "missing file"
+        /// answer as a file that does not exist.
+        /// </summary>
+        public static DTOFile ReturnFileMethod(DTOFileParameter paramDTOFileParameter, string _SystemFiles, string ConnectionString, FileCaller caller)
         {
             GeneralSettings objGeneralSettings = new GeneralSettings(ConnectionString);
             DTOFile objDTOFile = new DTOFile();
 
-            // Find record
             var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
             optionsBuilder.UseSqlServer(ConnectionString);
 
             using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
             {
-                var objTask = (from task in context.AdefHelpDeskTasks
-                               .Include(details => details.AdefHelpDeskTaskDetails)
-                               where task.TaskId == paramDTOFileParameter.taskId
-                               where task.TicketPassword == paramDTOFileParameter.ticketPassword
-                               select task).FirstOrDefault();
+                // The attachment is found only through its own detail and that detail's ticket
+                var found = (from attachment in context.AdefHelpDeskAttachments
+                             join detail in context.AdefHelpDeskTaskDetails on attachment.DetailId equals detail.DetailId
+                             join task in context.AdefHelpDeskTasks on detail.TaskId equals task.TaskId
+                             where attachment.AttachmentId == paramDTOFileParameter.attachmentID
+                             where detail.DetailId == paramDTOFileParameter.detailId
+                             where task.TaskId == paramDTOFileParameter.taskId
+                             where task.TicketPassword == paramDTOFileParameter.ticketPassword
+                             select new { Attachment = attachment, detail.DetailType }).AsNoTracking().FirstOrDefault();
 
-                if (objTask != null)
+                // Someone holding only a ticket link never gets a hidden comment's file
+                if (found != null && caller == FileCaller.TicketLink && found.DetailType != "Comment - Visible")
                 {
-                    var objTaskDetail = (from taskDetail in context.AdefHelpDeskTaskDetails
-                                         .Include(attachment => attachment.AdefHelpDeskAttachments)
-                                         where taskDetail.DetailId == paramDTOFileParameter.detailId
-                                         select taskDetail).FirstOrDefault();
+                    found = null;
+                }
 
-                    if (objTaskDetail != null)
+                if (found != null && !string.IsNullOrEmpty(paramDTOFileParameter.ticketPassword))
+                {
+                    var objAttachment = found.Attachment;
+
+                    // Construct path
+                    string FullPath = "";
+                    if (objGeneralSettings.StorageFileType == "AzureStorage")
                     {
-                        var objAttachment = (from Attachments in context.AdefHelpDeskAttachments
-                                             where Attachments.AttachmentId == paramDTOFileParameter.attachmentID
-                                             select Attachments).FirstOrDefault();
+                        FullPath = objAttachment.FileName;
+                    }
+                    else
+                    {
+                        FullPath = Path.Combine(objAttachment.AttachmentPath, objAttachment.FileName);
+                    }
 
-                        if (objAttachment != null)
+                    // See if this is a file in an .Eml file
+                    if (paramDTOFileParameter.emailFileName != null)
+                    {
+                        // ****************************************
+                        // This is a file contained in an .eml file
+                        // ****************************************
+                        MimeEntity emailFile = GetEmailFile(FullPath, paramDTOFileParameter.emailFileName, ConnectionString);
+
+                        if (emailFile != null)
                         {
-                            // Construct path
-                            string FullPath = "";
-                            if (objGeneralSettings.StorageFileType == "AzureStorage")
+                            // Get file contents
+                            using (var memory = new MemoryStream())
                             {
-                                FullPath = objAttachment.FileName;
-                            }
-                            else
-                            {
-                                FullPath = Path.Combine(objAttachment.AttachmentPath, objAttachment.FileName);
-                            }
-
-                            // See if this is a file in an .Eml file
-                            if (paramDTOFileParameter.emailFileName != null)
-                            {
-                                // ****************************************
-                                // This is a file contained in an .eml file
-                                // ****************************************
-                                MimeEntity emailFile = GetEmailFile(FullPath, paramDTOFileParameter.emailFileName, ConnectionString);
-
-                                if (emailFile != null)
+                                if (emailFile is MessagePart)
                                 {
-                                    // Get file contents
-                                    using (var memory = new MemoryStream())
-                                    {
-                                        if (emailFile is MessagePart)
-                                        {
-                                            var rfc822 = (MessagePart)emailFile;
-                                            rfc822.Message.WriteTo(memory);
-                                        }
-                                        else
-                                        {
-                                            var part = (MimePart)emailFile;
-                                            part.Content.DecodeTo(memory);
-                                        }
-
-                                        objDTOFile.Buffer = memory.ToArray();
-                                        objDTOFile.FileName = paramDTOFileParameter.emailFileName;
-                                        return objDTOFile;
-                                    }
+                                    var rfc822 = (MessagePart)emailFile;
+                                    rfc822.Message.WriteTo(memory);
                                 }
                                 else
                                 {
-                                    objDTOFile.Buffer = null;
-                                    objDTOFile.FileName = "FileNotFound.txt";
-                                    return objDTOFile;
+                                    var part = (MimePart)emailFile;
+                                    part.Content.DecodeTo(memory);
                                 }
+
+                                objDTOFile.Buffer = memory.ToArray();
+                                objDTOFile.FileName = Path.GetFileName(paramDTOFileParameter.emailFileName);
+                                return objDTOFile;
                             }
-                            else
+                        }
+                    }
+                    else
+                    {
+                        if (objGeneralSettings.StorageFileType == "AzureStorage")
+                        {
+                            try
                             {
-                                if (objGeneralSettings.StorageFileType == "AzureStorage")
+                                BlobContainerClient blobContainerClient = FileUtility.GetFilesContainer(objGeneralSettings.AzureStorageConnection);
+                                BlobClient blobClient = blobContainerClient.GetBlobClient(objAttachment.FileName);
+
+                                using (var memoryStream = new MemoryStream())
                                 {
-                                    string storageConnectionString = objGeneralSettings.AzureStorageConnection;
-
-                                    try
-                                    {
-                                        // Create a BlobServiceClient object which will be used to create a container client.
-                                        BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
-
-                                        // Get a reference to a container named "adefhelpdesk-files".
-                                        BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient("adefhelpdesk-files");
-
-                                        // Ensure the container exists.
-                                        blobContainerClient.CreateIfNotExists(PublicAccessType.Blob);
-
-                                        // Get a reference to the blob.
-                                        BlobClient blobClient = blobContainerClient.GetBlobClient(objAttachment.FileName);
-
-                                        // Fetch attributes to get the blob's properties.
-                                        BlobProperties properties = blobClient.GetProperties().Value;
-                                        long fileByteLength = properties.ContentLength;
-
-                                        // Download the blob's contents.
-                                        byte[] fileContent = new byte[fileByteLength];
-                                        using (var memoryStream = new MemoryStream(fileContent))
-                                        {
-                                            blobClient.DownloadTo(memoryStream);
-                                        }
-
-                                        objDTOFile.Buffer = fileContent;
-                                        objDTOFile.FileName = objAttachment.OriginalFileName;
-                                        return objDTOFile;
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        throw new Exception("AzureStorage configured but AzureStorageConnection value cannot connect.", ex);
-                                    }
+                                    blobClient.DownloadTo(memoryStream);
+                                    objDTOFile.Buffer = memoryStream.ToArray();
                                 }
-                                else
-                                {
-                                    try
-                                    {
-                                        // Get file contents
-                                        var fileContents = System.IO.File.ReadAllBytes(FullPath);
 
-                                        objDTOFile.Buffer = fileContents;
-                                        objDTOFile.FileName = objAttachment.OriginalFileName;
-                                        return objDTOFile;
-                                    }
-                                    catch (Exception ex)
-                                    {
-                                        throw new Exception("Get file contents:", ex);
-                                    }
-                                }
+                                objDTOFile.FileName = objAttachment.OriginalFileName;
+                                return objDTOFile;
+                            }
+                            catch (Exception ex)
+                            {
+                                throw new Exception("AzureStorage configured but AzureStorageConnection value cannot connect.", ex);
+                            }
+                        }
+                        else
+                        {
+                            try
+                            {
+                                // Get file contents
+                                var fileContents = System.IO.File.ReadAllBytes(FullPath);
+
+                                objDTOFile.Buffer = fileContents;
+                                objDTOFile.FileName = objAttachment.OriginalFileName;
+                                return objDTOFile;
+                            }
+                            catch (Exception ex)
+                            {
+                                throw new Exception("Get file contents:", ex);
                             }
                         }
                     }
@@ -412,14 +390,7 @@ namespace ADefHelpDeskWebApp.Controllers
 
                 try
                 {
-                    // Create a BlobServiceClient object which will be used to create a container client.
-                    BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
-
-                    // Get a reference to a container named "adefhelpdesk-files".
-                    BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient("adefhelpdesk-files");
-
-                    // Ensure the container exists.
-                    blobContainerClient.CreateIfNotExists(PublicAccessType.Blob);
+                    BlobContainerClient blobContainerClient = FileUtility.GetFilesContainer(storageConnectionString);
 
                     // Get a reference to the blob.
                     BlobClient blobClient = blobContainerClient.GetBlobClient(strFullFilePath);
@@ -473,7 +444,7 @@ namespace ADefHelpDeskWebApp.Controllers
                     // Loop through attachments
                     foreach (var item in visitor.Attachments)
                     {
-                        if (item.ContentDisposition.FileName != null)
+                        if (item.ContentDisposition?.FileName != null)
                         {
                             if (item.ContentDisposition.FileName == strEmailFileName)
                             {

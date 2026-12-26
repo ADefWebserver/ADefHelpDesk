@@ -515,7 +515,6 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 try
                 {
                     AdefHelpDeskTasks objAdefHelpDeskTasks = new AdefHelpDeskTasks();
-                    AdefHelpDeskLog objAdefHelpDeskLog = new AdefHelpDeskLog();
 
                     try
                     {
@@ -632,7 +631,6 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                 try
                                 {
                                     // Try to delete the Task
-                                    context.AdefHelpDeskLog.Remove(objAdefHelpDeskLog);
                                     context.SaveChanges();
                                     context.AdefHelpDeskTasks.Remove(objAdefHelpDeskTasks);
                                     context.SaveChanges();
@@ -772,7 +770,6 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 try
                 {
                     AdefHelpDeskTasks objAdefHelpDeskTasks = new AdefHelpDeskTasks();
-                    AdefHelpDeskLog objAdefHelpDeskLog = new AdefHelpDeskLog();
 
                     if (objTask.taskId != null) // New Record (Insert)
                     {
@@ -973,7 +970,6 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                     AdefHelpDeskTasks objAdefHelpDeskTask = new AdefHelpDeskTasks();
                     AdefHelpDeskTaskDetails objAdefHelpDeskTaskDetails = new AdefHelpDeskTaskDetails();
                     AdefHelpDeskAttachments objNewAdefHelpDeskAttachments = new AdefHelpDeskAttachments();
-                    AdefHelpDeskLog objAdefHelpDeskLog = new AdefHelpDeskLog();
 
                     try
                     {
@@ -1316,7 +1312,8 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                             }
 
                             // Notify user
-                            if (boolSendTaskDetailEmail)
+                            // A hidden comment or a work item is never emailed to the requester
+                            if (boolSendTaskDetailEmail && objAdefHelpDeskTaskDetails.DetailType == "Comment - Visible")
                             {
                                 NotifyUser(objTask, Constants.NotifyUpdateTaskDetail, strCurrentUser, CurrentHostLocation, ConnectionString, ContentRootPath);
                             }
@@ -1326,7 +1323,7 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                 // Notify AssignedGroup
                                 // Only if the Requester updated or inserted the ticket
                                 // or the current user is Anonymous
-                                if ((objTask.requesterUserId == intUserId) || (intUserId == -1))
+                                if (((objTask.requesterUserId == intUserId) && (intUserId > 0)) || (intUserId < 1))
                                 {
                                     NotifyAssignedGroup(objTask, Constants.NotifyUpdateTaskDetail, strCurrentUser, CurrentHostLocation, ConnectionString, ContentRootPath);
                                 }

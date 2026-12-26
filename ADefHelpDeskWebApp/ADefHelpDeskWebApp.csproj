@@ -8,6 +8,7 @@
 
 	<ItemGroup>
 		<PackageReference Include="Excubo.Blazor.TreeViews" Version="4.0.47" />
+		<PackageReference Include="HtmlSanitizer" Version="11.0.103" />
 		<PackageReference Include="MailKit" Version="4.16.0" />
 		<PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.1" />
 		<PackageReference Include="Microsoft.AspNetCore.Diagnostics.EntityFrameworkCore" Version="11.0.1" />
@@ -118,6 +119,10 @@
 	    <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
 	    <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
 	  </Content>
+	</ItemGroup>
+
+	<ItemGroup>
+	  <InternalsVisibleTo Include="ADefHelpDeskWebApp.Tests" />
 	</ItemGroup>
 
 	<ItemGroup>

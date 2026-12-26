@@ -187,14 +187,15 @@ namespace ADefHelpDeskWebApp.Controllers
                 objDTOApplicationSetting.allowRegistration = objGeneralSettings.AllowRegistration;
                 objDTOApplicationSetting.swaggerWebAddress = $"{BaseWebAddress}/scalar/v1";
 
-                objDTOApplicationSetting.googleClientId = objGeneralSettings.GoogleClientID;
-                objDTOApplicationSetting.googleClientSecret = objGeneralSettings.GoogleClientSecret;
-                objDTOApplicationSetting.microsoftClientId = objGeneralSettings.MicrosoftClientID;
-                objDTOApplicationSetting.microsoftClientSecret = objGeneralSettings.MicrosoftClientSecret;
-
                 // Only return the following if a SuperUser is calling this method
                 if (UtilitySecurity.IsSuperUser(CurrentUserName, GetConnectionString()))
                 {
+                    // Sign-in provider ids and secrets
+                    objDTOApplicationSetting.googleClientId = objGeneralSettings.GoogleClientID;
+                    objDTOApplicationSetting.googleClientSecret = objGeneralSettings.GoogleClientSecret;
+                    objDTOApplicationSetting.microsoftClientId = objGeneralSettings.MicrosoftClientID;
+                    objDTOApplicationSetting.microsoftClientSecret = objGeneralSettings.MicrosoftClientSecret;
+
                     objDTOApplicationSetting.verifiedRegistration = objGeneralSettings.VerifiedRegistration;
                     objDTOApplicationSetting.applicationGUID = objGeneralSettings.ApplicationGUID;
 

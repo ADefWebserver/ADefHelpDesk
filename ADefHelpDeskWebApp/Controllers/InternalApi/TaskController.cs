@@ -173,15 +173,16 @@ namespace AdefHelpDeskBase.Controllers
 
                     cmd.Parameters.AddWithValue("@paramIsAdmin", iSAdministrator);
                     cmd.Parameters.AddWithValue("@paramUserId", intUserId);
+                    // Only known values reach the stored procedure (it builds SQL from them)
                     cmd.Parameters.AddWithValue("@paramSearchText", CleanString(searchData.searchText) ?? "");
-                    cmd.Parameters.AddWithValue("@paramStatus", searchData.status ?? "");
-                    cmd.Parameters.AddWithValue("@paramPriority", searchData.priority ?? "");
-                    cmd.Parameters.AddWithValue("@paramCreatedDate", CleanString(searchData.createdDate) ?? "");
-                    cmd.Parameters.AddWithValue("@paramDueDate", CleanString(searchData.dueDate) ?? "");
-                    cmd.Parameters.AddWithValue("@paramAssignedRoleId", searchData.assignedRoleId ?? "");
-                    cmd.Parameters.AddWithValue("@paramSelectedTreeNodes", String.Join(",", searchData.selectedTreeNodes));
-                    cmd.Parameters.AddWithValue("@paramSortOrder", searchData.sortOrder ?? "");
-                    cmd.Parameters.AddWithValue("@paramSortField", searchData.sortField ?? "");
+                    cmd.Parameters.AddWithValue("@paramStatus", SearchValues.Status(searchData.status));
+                    cmd.Parameters.AddWithValue("@paramPriority", SearchValues.Priority(searchData.priority));
+                    cmd.Parameters.AddWithValue("@paramCreatedDate", SearchValues.Date(searchData.createdDate));
+                    cmd.Parameters.AddWithValue("@paramDueDate", SearchValues.Date(searchData.dueDate));
+                    cmd.Parameters.AddWithValue("@paramAssignedRoleId", SearchValues.RoleId(searchData.assignedRoleId));
+                    cmd.Parameters.AddWithValue("@paramSelectedTreeNodes", String.Join(",", searchData.selectedTreeNodes ?? new List<int>()));
+                    cmd.Parameters.AddWithValue("@paramSortOrder", SearchValues.SortOrder(searchData.sortOrder));
+                    cmd.Parameters.AddWithValue("@paramSortField", SearchValues.SortField(searchData.sortField));
                     cmd.Parameters.AddWithValue("@paramRowsPerPage", searchData.rowsPerPage);
                     cmd.Parameters.AddWithValue("@paramPageNumber", searchData.pageNumber);
 
@@ -675,14 +676,7 @@ namespace AdefHelpDeskBase.Controllers
 
                 try
                 {
-                    // Create a BlobServiceClient object which will be used to create a container client.
-                    BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
-
-                    // Get a reference to a container named "adefhelpdesk-files".
-                    BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient("adefhelpdesk-files");
-
-                    // Ensure the container exists.
-                    blobContainerClient.CreateIfNotExists(PublicAccessType.Blob);
+                    BlobContainerClient blobContainerClient = FileUtility.GetFilesContainer(storageConnectionString);
 
                     // Get a reference to the blob.
                     BlobClient blobClient = blobContainerClient.GetBlobClient(objAttachment.FileName);
@@ -743,14 +737,7 @@ namespace AdefHelpDeskBase.Controllers
 
                 try
                 {
-                    // Create a BlobServiceClient object which will be used to create a container client.
-                    BlobServiceClient blobServiceClient = new BlobServiceClient(storageConnectionString);
-
-                    // Get a reference to a container named "adefhelpdesk-files".
-                    BlobContainerClient blobContainerClient = blobServiceClient.GetBlobContainerClient("adefhelpdesk-files");
-
-                    // Ensure the container exists.
-                    blobContainerClient.CreateIfNotExists(PublicAccessType.Blob);
+                    BlobContainerClient blobContainerClient = FileUtility.GetFilesContainer(storageConnectionString);
 
                     // Get a reference to the blob.
                     BlobClient blobClient = blobContainerClient.GetBlobClient(FileName);

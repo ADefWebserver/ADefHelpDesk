@@ -347,7 +347,7 @@
             else
             {
                 // If user is not logged in direct them to login page with a return url
-                NavigationManager.NavigateTo($"/Authentication/logincontrol?ReturnUrl=%2Ftickets%2F{ticketnumber}");
+                NavigationManager.NavigateTo($"Identity/Account/Login?returnUrl=%2Ftickets%2F{ticketnumber}", forceLoad: true);
             }
         }
     }
