@@ -19,14 +19,19 @@
     </div>
 </div>
 <RadzenMenu>
-    <RadzenMenuItem Text="Home" Path="index" Icon="home"></RadzenMenuItem>
+    <RadzenMenuItem Text="Home" Path="index" Icon="home" data-ai-id="nav-home"></RadzenMenuItem>
     @if (IsAuthenticated)
     {
-        <RadzenMenuItem Text="Existing Tickets" Path="tickets" Icon="confirmation_number"></RadzenMenuItem>
+        <RadzenMenuItem Text="Existing Tickets" Path="tickets" Icon="confirmation_number" data-ai-id="nav-my-tickets"></RadzenMenuItem>
         @if (IsAdmin)
         {
            <RadzenMenuItem Text="Reports" Path="reports" Icon="analytics"></RadzenMenuItem>
+           <RadzenMenuItem Text="Knowledgebase" Icon="menu_book">
+               <RadzenMenuItem Text="Pages" Path="knowledgebase" Icon="description"></RadzenMenuItem>
+               <RadzenMenuItem Text="Proposals" Path="knowledgeproposals" Icon="rate_review"></RadzenMenuItem>
+           </RadzenMenuItem>
         }
+        <RadzenMenuItem Text="Access Tokens" Path="mcptokens" Icon="key"></RadzenMenuItem>
         @if (IsSuperAdmin)
         {
             <RadzenMenuItem Text="Administration" Icon="table_chart">
@@ -38,6 +43,8 @@
                 <RadzenMenuItem Text="API Security" Path="apisecurity" Icon="lock"></RadzenMenuItem>
                 <RadzenMenuItem Text="System Files" Path="filemanager" Icon="folder"></RadzenMenuItem>
                 <RadzenMenuItem Text="System Logs" Path="systemlogs" Icon="storage"></RadzenMenuItem>
+                <RadzenMenuItem Text="Next Generation App" Path="nextgensettings" Icon="auto_awesome"></RadzenMenuItem>
+                <RadzenMenuItem Text="Check role descriptions" Path="roleconflicts" Icon="compare_arrows"></RadzenMenuItem>
             </RadzenMenuItem>
         }
     }

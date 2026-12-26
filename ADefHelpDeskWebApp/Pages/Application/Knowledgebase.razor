@@ -1,0 +1,398 @@
+@page "/knowledgebase"
+@using ADefHelpDeskWebApp.NextGen
+@using ADefHelpDeskWebApp.NextGen.Knowledge
+@inject IKnowledgeStore _Kb
+@inject IActorResolver _ActorResolver
+@inject AiRoleService _Roles
+@inject NavigationManager NavigationManager
+@inject DialogService DialogService
+@implements IDisposable
+
+<h3>Knowledgebase</h3>
+
+@if (Actor == null || !Actor.IsStaff)
+{
+    @if (Loaded)
+    {
+        <p>Only staff can see the knowledgebase.</p>
+    }
+}
+else
+{
+    @if (Message != "")
+    {
+        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+    }
+
+    <div class="row">
+        <div class="col-md-3">
+            @if (CanEdit)
+            {
+                <RadzenButton Text="New page" Icon="add" Size="ButtonSize.Small" Click="@NewPage" Style="margin-bottom: 10px" />
+                <a href="knowledgeproposals" style="margin-left: 10px">Proposals</a>
+            }
+            <RadzenTextBox @bind-Value=@Filter Placeholder="Search pages" Style="width: 100%; margin-bottom: 10px" Change="@(async _ => await Search())" />
+            @if (Hits != null)
+            {
+                <p><small>@Hits.Count pages match. <a href="javascript:void(0)" @onclick="ClearSearch">Show all</a></small></p>
+                @foreach (var hit in Hits)
+                {
+                    <div style="margin-bottom: 8px">
+                        <a href="@Link(hit.Path)">@hit.Title</a>
+                        <br /><small>@hit.Path</small>
+                    </div>
+                }
+            }
+            else
+            {
+                @foreach (var folder in Nodes.GroupBy(x => Folder(x.Path)).OrderBy(x => x.Key))
+                {
+                    <div style="margin-bottom: 10px">
+                        <b>@(folder.Key == "" ? "(top level)" : folder.Key)</b>
+                        @foreach (var node in folder.OrderBy(x => x.Title))
+                        {
+                            <div style="margin-left: 10px">
+                                <a href="@Link(node.Path)" style="@(Page != null && node.PageId == Page.PageId ? "font-weight: bold" : "")">@node.Title</a>
+                                @if (node.Audience == KbAudience.Internal)
+                                {
+                                    <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Internal" Style="margin-left: 4px" />
+                                }
+                                @if (!string.IsNullOrEmpty(node.ScreenHelpOrigin))
+                                {
+                                    <RadzenIcon Icon="public" Style="font-size: 14px; vertical-align: middle; margin-left: 4px" title="@("Lists the site " + node.ScreenHelpOrigin)" />
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+                @if (Nodes.Count == 0)
+                {
+                    <p>There are no pages yet. Pages marked <b>Customer</b> are what the AI answers from.</p>
+                }
+            }
+        </div>
+        <div class="col-md-9">
+            @if (Editing)
+            {
+                <RadzenCard>
+                    <div class="row">
+                        <div class="col-md-6">
+                            <RadzenLabel Text="Path" Component="KbPath" />
+                            <RadzenTextBox @bind-Value=@Edit.Path Name="KbPath" Style="width: 100%" Placeholder="Folder/Page-name" />
+                        </div>
+                        <div class="col-md-6">
+                            <RadzenLabel Text="Title" Component="KbTitle" />
+                            <RadzenTextBox @bind-Value=@Edit.Title Name="KbTitle" MaxLength="200" Style="width: 100%" />
+                        </div>
+                    </div>
+                    <div class="row" style="margin-top: 10px">
+                        <div class="col-md-3">
+                            <RadzenLabel Text="Who may read it" Component="KbAudience" />
+                            <RadzenDropDown @bind-Value=@Edit.Audience Name="KbAudience" Data=@Audiences TValue="string" Style="width: 100%" />
+                        </div>
+                        <div class="col-md-3">
+                            <RadzenLabel Text="Role that owns it" Component="KbRole" />
+                            <RadzenDropDown @bind-Value=@Edit.RoleId Name="KbRole" Data=@RoleList TextProperty="RoleName" ValueProperty="RoleId" TValue="int?" AllowClear="true" Placeholder="None" Style="width: 100%" />
+                        </div>
+                        <div class="col-md-3">
+                            <RadzenLabel Text="Other names (aliases)" Component="KbAliases" />
+                            <RadzenTextBox @bind-Value=@Edit.Aliases Name="KbAliases" Style="width: 100%" Placeholder="separated by ;" />
+                        </div>
+                        <div class="col-md-3">
+                            <RadzenLabel Text="Tags" Component="KbTags" />
+                            <RadzenTextBox @bind-Value=@Edit.Tags Name="KbTags" Style="width: 100%" Placeholder="separated by ;" />
+                        </div>
+                    </div>
+                    @if (Actor.IsSuperUser)
+                    {
+                        <div style="margin-top: 10px">
+                            <RadzenLabel Text="Site this page is about (for screen help)" Component="KbOrigin" />
+                            <RadzenTextBox @bind-Value=@Edit.ScreenHelpOrigin Name="KbOrigin" Style="width: 100%" Placeholder="https://site.example (leave empty for none)" />
+                            <small>Listing a site lets the AI help customers on it, with their consent. Exact address only, no path. The page must be marked Customer. Only Super Administrators can change this.</small>
+                        </div>
+                    }
+                    else if (!string.IsNullOrEmpty(Edit.ScreenHelpOrigin))
+                    {
+                        <p style="margin-top: 10px"><small>This page lists the site @Edit.ScreenHelpOrigin. Only a Super Administrator can change that.</small></p>
+                    }
+                    <RadzenTabs Style="margin-top: 12px">
+                        <Tabs>
+                            <RadzenTabsItem Text="Write">
+                                <RadzenTextArea @bind-Value=@Edit.Markdown Rows="18" Style="width: 100%; font-family: monospace" />
+                                <small>Markdown. Link to another page with [[Folder/Page-name]] or [[Folder/Page-name|link text]].</small>
+                            </RadzenTabsItem>
+                            <RadzenTabsItem Text="Preview">
+                                <div class="kb-page">@((MarkupString)MarkdownRenderer.KbToHtml(Edit.Markdown, Paths))</div>
+                            </RadzenTabsItem>
+                        </Tabs>
+                    </RadzenTabs>
+                    <div style="margin-top: 12px">
+                        <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Success" Click="@Save" Disabled="@Busy" />
+                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelEdit" Style="margin-left: 8px" />
+                    </div>
+                </RadzenCard>
+            }
+            else if (Page != null)
+            {
+                <div style="display: flex; justify-content: space-between; align-items: start">
+                    <div>
+                        <h4 style="margin-bottom: 2px">@Page.Title</h4>
+                        <small>
+                            @Page.Path &middot;
+                            <RadzenBadge BadgeStyle="@(Page.Audience == KbAudience.Customer ? BadgeStyle.Success : BadgeStyle.Secondary)" Text="@Page.Audience" />
+                            @if (!string.IsNullOrEmpty(Page.ScreenHelpOrigin))
+                            {
+                                <span> &middot; lists the site @Page.ScreenHelpOrigin</span>
+                            }
+                            &middot; updated @Page.UpdatedUtc.ToLocalTime().ToString("g")
+                        </small>
+                    </div>
+                    @if (CanEdit)
+                    {
+                        <div>
+                            <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.Small" Click="@StartEdit" />
+                            <RadzenButton Text="History" Icon="history" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@ToggleHistory" Style="margin-left: 6px" />
+                            <RadzenButton Text="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@Delete" Style="margin-left: 6px" />
+                        </div>
+                    }
+                </div>
+                <hr />
+                @if (ShowHistory)
+                {
+                    <RadzenCard Style="margin-bottom: 15px">
+                        <b>History</b>
+                        @if (Versions.Count == 0)
+                        {
+                            <p>This page has not been changed since it was created.</p>
+                        }
+                        @foreach (var version in Versions)
+                        {
+                            <div style="margin-top: 8px">
+                                <a href="javascript:void(0)" @onclick="@(() => Shown = Shown == version ? null : version)">Version @version.VersionNumber</a>
+                                <small> &middot; replaced @version.ChangedUtc.ToLocalTime().ToString("g") &middot; @version.Title</small>
+                                <RadzenButton Text="Restore" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Restore(version))" Style="margin-left: 8px" />
+                                @if (Shown == version)
+                                {
+                                    <div class="kb-page" style="border-left: 3px solid #ccc; padding-left: 10px; margin-top: 6px">@((MarkupString)MarkdownRenderer.KbToHtml(version.Markdown, Paths))</div>
+                                }
+                            </div>
+                        }
+                    </RadzenCard>
+                }
+                <div class="kb-page">@((MarkupString)MarkdownRenderer.KbToHtml(Page.Markdown, Paths))</div>
+            }
+            else if (MissingPath != null)
+            {
+                <p>There is no page at <b>@MissingPath</b>.</p>
+                @if (CanEdit)
+                {
+                    <RadzenButton Text="Create this page" Icon="add" Click="@(() => NewPageAt(MissingPath))" />
+                }
+            }
+            else
+            {
+                <p>Choose a page on the left.</p>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    [SupplyParameterFromQuery(Name = "page")]
+    public string PagePath { get; set; }
+
+    HelpDeskActor Actor;
+    bool Loaded = false;
+    bool CanEdit = false;
+    bool Busy = false;
+    string Message = "";
+    bool MessageOk = true;
+
+    IReadOnlyList<KbNode> Nodes = new List<KbNode>();
+    List<string> Paths = new();
+    IReadOnlyList<KbHit> Hits;
+    string Filter = "";
+    KbPageView Page;
+    string MissingPath;
+    List<AiRoleInfo> RoleList = new();
+    List<string> Audiences = new() { KbAudience.Internal, KbAudience.Customer };
+
+    bool Editing = false;
+    EditModel Edit = new();
+    bool ShowHistory = false;
+    IReadOnlyList<KbVersion> Versions = new List<KbVersion>();
+    KbVersion Shown;
+
+    class EditModel
+    {
+        public int? PageId { get; set; }
+        public string Path { get; set; } = "";
+        public string Title { get; set; } = "";
+        public string Aliases { get; set; } = "";
+        public string Tags { get; set; } = "";
+        public string Audience { get; set; } = KbAudience.Internal;
+        public int? RoleId { get; set; }
+        public string ScreenHelpOrigin { get; set; } = "";
+        public string Markdown { get; set; } = "";
+        public byte[] RowVer { get; set; }
+    }
+
+    string Link(string path) => "knowledgebase?page=" + Uri.EscapeDataString(path);
+
+    string Folder(string path) => path.Contains('/') ? path.Substring(0, path.LastIndexOf('/')) : "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        Loaded = true;
+
+        if (Actor != null && Actor.IsStaff)
+        {
+            CanEdit = await _Kb.CanApproveAsync(Actor);
+            RoleList = (await _Roles.GetAllAsync()).ToList();
+            NavigationManager.LocationChanged += OnLocationChanged;
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Actor != null && Actor.IsStaff)
+        {
+            await LoadAsync();
+        }
+    }
+
+    void OnLocationChanged(object sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        Editing = false;
+        ShowHistory = false;
+        Message = "";
+    }
+
+    async Task LoadAsync()
+    {
+        Nodes = await _Kb.ListAsync(KbReader.Staff);
+        Paths = Nodes.Select(x => x.Path).ToList();
+        Page = null;
+        MissingPath = null;
+
+        if (!string.IsNullOrWhiteSpace(PagePath))
+        {
+            Page = await _Kb.ReadAsync(KbReader.Staff, PagePath);
+            MissingPath = Page == null ? KnowledgeStore.NormalizePath(PagePath) : null;
+        }
+    }
+
+    async Task Search()
+    {
+        Hits = string.IsNullOrWhiteSpace(Filter) ? null : await _Kb.SearchAsync(KbReader.Staff, Filter, 30);
+    }
+
+    void ClearSearch()
+    {
+        Filter = "";
+        Hits = null;
+    }
+
+    void NewPage() => NewPageAt("");
+
+    void NewPageAt(string path)
+    {
+        Edit = new EditModel { Path = path, Title = path.Contains('/') ? path.Substring(path.LastIndexOf('/') + 1).Replace('-', ' ') : path.Replace('-', ' ') };
+        Editing = true;
+        Message = "";
+    }
+
+    void StartEdit()
+    {
+        Edit = new EditModel
+        {
+            PageId = Page.PageId, Path = Page.Path, Title = Page.Title, Aliases = Page.Aliases, Tags = Page.Tags, Audience = Page.Audience,
+            RoleId = Page.RoleId, ScreenHelpOrigin = Page.ScreenHelpOrigin ?? "", Markdown = Page.Markdown, RowVer = Page.RowVer,
+        };
+        Editing = true;
+        Message = "";
+    }
+
+    void CancelEdit()
+    {
+        Editing = false;
+    }
+
+    async Task Save()
+    {
+        Busy = true;
+        var result = await _Kb.SaveAsync(Actor,
+            new KbEdit(Edit.PageId, Edit.Path, Edit.Title, Edit.Aliases, Edit.Tags, Edit.Audience, Edit.RoleId, Edit.ScreenHelpOrigin, Edit.Markdown), Edit.RowVer);
+        Busy = false;
+
+        if (!result.Ok)
+        {
+            Message = result.Message;
+            MessageOk = false;
+            return;
+        }
+
+        Editing = false;
+        Message = "Saved.";
+        MessageOk = true;
+        string path = KnowledgeStore.NormalizePath(Edit.Path);
+
+        if (!string.Equals(path, PagePath, StringComparison.OrdinalIgnoreCase))
+        {
+            NavigationManager.NavigateTo(Link(path));
+        }
+        else
+        {
+            await LoadAsync();
+        }
+    }
+
+    async Task Delete()
+    {
+        bool? confirmed = await DialogService.Confirm($"Delete the page \"{Page.Title}\"? Customers and the AI will no longer find it.", "Delete page",
+            new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" });
+
+        if (confirmed != true)
+        {
+            return;
+        }
+
+        var result = await _Kb.DeleteAsync(Actor, Page.PageId, Page.RowVer);
+        Message = result.Ok ? "The page was deleted." : result.Message;
+        MessageOk = result.Ok;
+
+        if (result.Ok)
+        {
+            NavigationManager.NavigateTo("knowledgebase");
+        }
+    }
+
+    async Task ToggleHistory()
+    {
+        ShowHistory = !ShowHistory;
+        Shown = null;
+
+        if (ShowHistory)
+        {
+            Versions = await _Kb.ListVersionsAsync(Actor, Page.PageId);
+        }
+    }
+
+    async Task Restore(KbVersion version)
+    {
+        var result = await _Kb.RestoreAsync(Actor, Page.PageId, version.VersionNumber, Page.RowVer);
+        Message = result.Ok ? $"Version {version.VersionNumber} was restored as the newest version." : result.Message;
+        MessageOk = result.Ok;
+        await LoadAsync();
+        Versions = await _Kb.ListVersionsAsync(Actor, Page.PageId);
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+}

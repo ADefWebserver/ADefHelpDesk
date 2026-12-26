@@ -11,6 +11,7 @@
 @inject IConfiguration _configuration
 @inject IJSRuntime JSRuntime
 @inject ADefHelpDeskContext context
+@inject ADefHelpDeskWebApp.NextGen.NextGenSettings _NextGenSettings
 
 @if (isInstalling)
 {
@@ -29,6 +30,12 @@
         <p>Loading...</p>
     }
 }
+else if (NextGenEnabled && ticketnumber < 1)
+{
+    @* Next Generation App mode: one box instead of the ticket form. Only starting a request
+       needs a sign-in; links to a ticket (below) still open the ticket. *@
+    <ADefHelpDeskWebApp.Pages.NextGen.CustomerChat TaskId="@conversation" />
+}
 else
 {
     <TicketCreate ticketnumber=@ticketnumber ticketPassword=@ticketPassword />
@@ -46,6 +53,11 @@ else
     [Parameter]
     public string ticketPassword { get; set; } = "";
 
+    /// <summary>Opens one of the customer's conversations in the chat (?conversation=123).</summary>
+    [SupplyParameterFromQuery(Name = "conversation")]
+    public int? conversation { get; set; }
+
+    bool NextGenEnabled = false;
     bool isInstalling = true;
     string paramWizardMode = "";
     string ErrorMessage = "";
@@ -134,6 +146,16 @@ else
             ErrorMessage = ex.Message;
             paramWizardMode = "UPGRADE";
             return;
+        }
+
+        // Next Generation App mode shows the chat instead of the ticket form
+        try
+        {
+            NextGenEnabled = (await _NextGenSettings.GetAsync()).Enabled;
+        }
+        catch
+        {
+            NextGenEnabled = false;
         }
 
         // **************************************************

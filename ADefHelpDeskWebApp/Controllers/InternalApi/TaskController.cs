@@ -183,6 +183,8 @@ namespace AdefHelpDeskBase.Controllers
                     cmd.Parameters.AddWithValue("@paramSelectedTreeNodes", String.Join(",", searchData.selectedTreeNodes ?? new List<int>()));
                     cmd.Parameters.AddWithValue("@paramSortOrder", SearchValues.SortOrder(searchData.sortOrder));
                     cmd.Parameters.AddWithValue("@paramSortField", SearchValues.SortField(searchData.sortField));
+                    // "My departments": only for staff. Anyone else already sees only their own tickets.
+                    cmd.Parameters.AddWithValue("@paramMyRolesUserId", (searchData.myDepartments && iSAdministrator == 1 && intUserId > 0) ? intUserId : 0);
                     cmd.Parameters.AddWithValue("@paramRowsPerPage", searchData.rowsPerPage);
                     cmd.Parameters.AddWithValue("@paramPageNumber", searchData.pageNumber);
 
@@ -247,6 +249,46 @@ namespace AdefHelpDeskBase.Controllers
                 }
 
                 colDTOTasks.Add(objDTOTask);
+            }
+
+            // Tickets that started with the AI: their state, and the AI's name while no role is assigned
+            if (colDTOTasks.Count > 0)
+            {
+                try
+                {
+                    var taskIds = colDTOTasks.Select(x => x.taskId ?? -1).ToList();
+                    string strAiName = "AI Assistant";
+                    Dictionary<int, string> colAiStates;
+
+                    using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
+                    {
+                        colAiStates = context.AdefHelpDeskAiTicket.AsNoTracking()
+                            .Where(x => taskIds.Contains(x.TaskId)).ToDictionary(x => x.TaskId, x => x.State);
+
+                        if (colAiStates.Count > 0)
+                        {
+                            strAiName = context.AdefHelpDeskSettings.AsNoTracking()
+                                .Where(x => x.SettingName == "NextGen:AiName").Select(x => x.SettingValue).FirstOrDefault() ?? strAiName;
+                        }
+                    }
+
+                    foreach (var objDTOTask in colDTOTasks)
+                    {
+                        if (colAiStates.TryGetValue(objDTOTask.taskId ?? -1, out string strAiState))
+                        {
+                            objDTOTask.aiState = strAiState;
+
+                            if ((objDTOTask.assignedRoleId ?? 0) < 1)
+                            {
+                                objDTOTask.assignedRoleName = strAiName;
+                            }
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                    // The list still works without the AI column
+                }
             }
 
             objTaskSearchResult.taskList = colDTOTasks;

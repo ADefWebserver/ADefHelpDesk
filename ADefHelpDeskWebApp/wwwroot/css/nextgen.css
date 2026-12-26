@@ -1,0 +1,20 @@
+/* Next Generation App: the customer chat, the staff AI panel and knowledgebase pages */
+.ng-chat { max-width: 820px; margin: 0 auto; padding: 10px 16px; }
+.ng-chat-log { max-height: 55vh; overflow-y: auto; margin: 12px 0; }
+.ng-msg { margin-bottom: 12px; padding: 10px 14px; border-radius: 10px; max-width: 88%; }
+.ng-msg-me { background: #e8f0fe; margin-left: auto; }
+.ng-msg-them { background: #f4f4f4; }
+.ng-msg-who { font-size: 12px; font-weight: 600; color: #555; margin-bottom: 4px; }
+.ng-msg-body p:last-child { margin-bottom: 0; }
+.ng-msg-sources { font-size: 12px; color: #555; margin-top: 8px; border-top: 1px solid #ddd; padding-top: 6px; }
+.ng-source { display: inline-block; background: #fff; border: 1px solid #ccc; border-radius: 10px; padding: 1px 8px; margin: 2px 4px 2px 0; }
+.ng-chat-docked { position: fixed; right: 16px; bottom: 16px; width: 380px; max-height: 80vh; overflow-y: auto; background: #fff;
+    border: 1px solid #bbb; border-radius: 10px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25); z-index: 2000; margin: 0; }
+.ng-chat-docked .ng-chat-log { max-height: 36vh; }
+.ng-help-bar { background: #1b6ec2; color: #fff; padding: 8px 14px; display: flex; justify-content: space-between; align-items: center; }
+.ng-highlight { outline: 3px solid #ff9800 !important; outline-offset: 3px; box-shadow: 0 0 0 6px rgba(255, 152, 0, 0.3) !important; }
+.ng-highlight-note { position: absolute; z-index: 2100; background: #ff9800; color: #000; padding: 4px 10px; border-radius: 6px; font-size: 13px; max-width: 280px; }
+.kb-page img { max-width: 100%; }
+.kb-page table { border-collapse: collapse; }
+.kb-page td, .kb-page th { border: 1px solid #ccc; padding: 4px 8px; }
+.ng-panel-thread { max-height: 45vh; overflow-y: auto; margin-bottom: 10px; }

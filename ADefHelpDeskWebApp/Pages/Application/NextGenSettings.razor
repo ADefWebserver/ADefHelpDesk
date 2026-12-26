@@ -1,0 +1,281 @@
+@page "/nextgensettings"
+@using ADefHelpDeskWebApp.NextGen
+@using ADefHelpDeskWebApp.NextGen.Ai
+@inject NextGenAdminService _Admin
+@inject IActorResolver _ActorResolver
+@inject NotificationService NotificationService
+
+<h3>Next Generation App</h3>
+
+@if (Actor == null || !Actor.IsSuperUser)
+{
+    @if (Loaded)
+    {
+        <p>Must be a Super Administrator to see this page.</p>
+    }
+}
+else if (Model != null)
+{
+    @if (Message != "")
+    {
+        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+    }
+
+    <RadzenCard Style="margin-bottom: 20px">
+        <h4>Customers ask a question instead of filling in a form</h4>
+        <p>
+            When this is on, a signed-in customer sees one box, &ldquo;How can we help you today?&rdquo;, and @Model.AiName answers from the knowledgebase.
+            A ticket is always created. When it is off, customers get the ticket form, as before.
+        </p>
+        <RadzenSwitch @bind-Value=@Model.Enabled Name="NgEnabled" />
+        <RadzenLabel Text="Next Generation App mode" Component="NgEnabled" Style="margin-left: 8px; vertical-align: middle" />
+
+        <h5 style="margin-top: 20px">Before it can be turned on</h5>
+        @if (Checks == null)
+        {
+            <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+        }
+        else
+        {
+            <ul style="list-style: none; padding-left: 0">
+                @foreach (var item in Checks)
+                {
+                    <li style="margin-bottom: 6px">
+                        <RadzenIcon Icon="@(item.Ok ? "check_circle" : "cancel")" Style="@(item.Ok ? "color: green; vertical-align: middle" : "color: #c00; vertical-align: middle")" />
+                        <span style="margin-left: 6px">@item.Message</span>
+                        @if (!item.Ok && item.FixUrl != "nextgensettings")
+                        {
+                            <a href="@item.FixUrl" style="margin-left: 8px">Fix</a>
+                        }
+                    </li>
+                }
+            </ul>
+            <p><small>The knowledgebase starts empty, so the AI can answer little at first. Add pages before you turn the mode on.</small></p>
+        }
+    </RadzenCard>
+
+    <RadzenCard Style="margin-bottom: 20px">
+        <h4>AI connection</h4>
+        <p>
+            <small>
+                The customer's question, the conversation, matching help pages and files staff give the AI are sent to this provider.
+                Names, email addresses and phone numbers of the requester are not added.
+            </small>
+        </p>
+        <div class="row">
+            <div class="col-md-3">
+                <RadzenLabel Text="Provider" Component="AiProvider" />
+                <RadzenDropDown @bind-Value=@Model.AiProvider Name="AiProvider" Data=@Providers TextProperty="Text" ValueProperty="Value" TValue="string" Style="width: 100%" />
+            </div>
+            <div class="col-md-3">
+                <RadzenLabel Text="@(Model.AiProvider == AiOptions.AzureOpenAI ? "Deployment name" : "Model")" Component="AiModel" />
+                <RadzenTextBox @bind-Value=@Model.AiModel Name="AiModel" Style="width: 100%" Placeholder="@ModelHint" />
+            </div>
+            @if (Model.AiProvider == AiOptions.AzureOpenAI)
+            {
+                <div class="col-md-3">
+                    <RadzenLabel Text="Endpoint" Component="AiEndpoint" />
+                    <RadzenTextBox @bind-Value=@Model.AiEndpoint Name="AiEndpoint" Style="width: 100%" Placeholder="https://your-resource.openai.azure.com" />
+                </div>
+            }
+            <div class="col-md-3">
+                <RadzenLabel Text="API key" Component="AiKey" />
+                @if (Model.AiKeyFromConfiguration)
+                {
+                    <p style="margin-top: 6px">Supplied by the host configuration (Ai:ApiKey).</p>
+                }
+                else
+                {
+                    <RadzenPassword @bind-Value=@Model.NewAiApiKey Name="AiKey" Style="width: 100%" AutoComplete="false"
+                                    Placeholder="@(Model.AiKeyIsSet ? "A key is saved. Leave empty to keep it." : "Enter the key")" />
+                }
+            </div>
+        </div>
+        <div style="margin-top: 12px">
+            <RadzenButton Text="Save and test" Icon="network_check" ButtonStyle="ButtonStyle.Secondary" Click="@Test" Disabled="@Busy" />
+            <span style="margin-left: 10px">
+                @if (Model.AiTested)
+                {
+                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Tested" />
+                }
+                else
+                {
+                    <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Not tested" />
+                }
+            </span>
+            <p><small>The test connects, makes the model call a tool and reads the result. It must pass before the mode can be turned on. Any change to the connection needs a new test.</small></p>
+        </div>
+    </RadzenCard>
+
+    <RadzenCard Style="margin-bottom: 20px">
+        <h4>The assistant</h4>
+        <div class="row">
+            <div class="col-md-4">
+                <RadzenLabel Text="The AI's name" Component="AiName" />
+                <RadzenTextBox @bind-Value=@Model.AiName Name="AiName" MaxLength="50" Style="width: 100%" />
+                <small>Shown in the chat, as the email sender name, in logs and as &ldquo;assigned to&rdquo;.</small>
+            </div>
+            <div class="col-md-8">
+                <RadzenLabel Text="Site address" Component="BaseUrl" />
+                <RadzenTextBox @bind-Value=@Model.PublicBaseUrl Name="BaseUrl" Style="width: 100%" Placeholder="https://help.example.com" />
+                <small>The public address of this help desk. Used for links in email.</small>
+            </div>
+        </div>
+        <div style="margin-top: 12px">
+            <RadzenCheckBox @bind-Value=@Model.AnswerNewTickets Name="AnswerNew" TValue="bool" />
+            <RadzenLabel Text="The AI answers new questions (off: the box only creates a ticket and sends it to a team)" Component="AnswerNew" Style="margin-left: 8px" />
+        </div>
+        <div style="margin-top: 8px">
+            <RadzenCheckBox @bind-Value=@Model.KnowledgebaseEnabled Name="KbOn" TValue="bool" />
+            <RadzenLabel Text="Use the knowledgebase (off: no search, no page proposals)" Component="KbOn" Style="margin-left: 8px" />
+        </div>
+        <div style="margin-top: 8px">
+            <RadzenCheckBox @bind-Value=@Model.InsightsEnabled Name="Insights" TValue="bool" />
+            <RadzenLabel Text="Weekly insights: propose missing and weak help pages from tickets staff had to handle" Component="Insights" Style="margin-left: 8px" />
+        </div>
+        <div class="row" style="margin-top: 12px">
+            <div class="col-md-4">
+                <RadzenLabel Text="Suggest a reply when a customer comments" Component="Suggest" />
+                <RadzenDropDown @bind-Value=@Model.SuggestOnComments Name="Suggest" Data=@SuggestModes TextProperty="Text" ValueProperty="Value" TValue="string" Style="width: 100%" />
+            </div>
+            <div class="col-md-4">
+                <RadzenLabel Text="Close idle conversations after (hours)" Component="Idle" />
+                <RadzenNumeric @bind-Value=@Model.IdleCloseHours Name="Idle" TValue="int" Min="1" Max="720" Style="width: 100%" />
+            </div>
+            <div class="col-md-4">
+                <RadzenLabel Text="AI answers per customer per day" Component="Daily" />
+                <RadzenNumeric @bind-Value=@Model.DailyTurnsPerCustomer Name="Daily" TValue="int" Min="1" Max="1000" Style="width: 100%" />
+            </div>
+        </div>
+        <p style="margin-top: 10px"><small>Fixed limits for customers: @NextGenLimits.MaxOpenTickets open tickets, @NextGenLimits.MaxMessageChars.ToString("N0") characters per message, @NextGenLimits.MaxTurns replies per conversation.</small></p>
+    </RadzenCard>
+
+    <RadzenCard Style="margin-bottom: 20px">
+        <h4>MCP</h4>
+        <p><small>MCP lets AI tools use this help desk with a personal access token. Each switch turns a whole endpoint on or off.</small></p>
+        <div>
+            <RadzenCheckBox @bind-Value=@Model.McpCustomerEnabled Name="McpCustomer" TValue="bool" />
+            <RadzenLabel Text="Customer MCP (/mcp/customer): ask questions and use their own tickets" Component="McpCustomer" Style="margin-left: 8px" />
+        </div>
+        <div style="margin-top: 8px">
+            <RadzenCheckBox @bind-Value=@Model.McpAdminEnabled Name="McpAdmin" TValue="bool" />
+            <RadzenLabel Text="Administrator MCP (/mcp/admin): staff and administration tools" Component="McpAdmin" Style="margin-left: 8px" />
+        </div>
+        <div style="margin-top: 8px">
+            <RadzenCheckBox @bind-Value=@Model.ScreenHelpEnabled Name="ScreenHelp" TValue="bool" />
+            <RadzenLabel Text="MCP for AI (screen help): with the customer's recorded consent, the AI can point at and operate pages on sites listed in the knowledgebase" Component="ScreenHelp" Style="margin-left: 8px" />
+            @if (Model.ScreenHelpEnabled)
+            {
+                <div style="margin: 6px 0 0 28px">
+                    <RadzenButton Text="Add this help desk" Icon="add_link" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@AddThisHelpDesk" Disabled="@Busy" />
+                    <small style="margin-left: 8px">Lists this help desk as a site, with a page that tells the AI how to use it.</small>
+                </div>
+            }
+        </div>
+        <div style="margin-top: 8px">
+            <RadzenCheckBox @bind-Value=@Model.WebMcpEnabled Name="WebMcp" TValue="bool" Disabled="@(!Model.ScreenHelpEnabled)" />
+            <RadzenLabel Text="WebMCP: also offer the page tools to the browser's own AI agent (experimental; needs screen help)" Component="WebMcp" Style="margin-left: 8px" />
+        </div>
+    </RadzenCard>
+
+    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Success" Click="@Save" Disabled="@Busy" />
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    HelpDeskActor Actor;
+    NextGenSettingsModel Model;
+    IReadOnlyList<ReadinessItem> Checks;
+    bool Loaded = false;
+    bool Busy = false;
+    string Message = "";
+    bool MessageOk = true;
+
+    record Choice(string Text, string Value);
+
+    List<Choice> Providers = new()
+    {
+        new("OpenAI", AiOptions.OpenAI), new("Azure OpenAI", AiOptions.AzureOpenAI), new("Anthropic", AiOptions.Anthropic),
+    };
+
+    List<Choice> SuggestModes = new()
+    {
+        new("Off", "Off"), new("For every ticket", "All"), new("Only for roles that allow it", "Roles"),
+    };
+
+    string ModelHint => Model?.AiProvider switch
+    {
+        AiOptions.Anthropic => "for example claude-opus-5-6",
+        AiOptions.AzureOpenAI => "your deployment's name",
+        _ => "the model's id",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        Loaded = true;
+
+        if (Actor != null && Actor.IsSuperUser)
+        {
+            Model = await _Admin.GetAsync(Actor);
+            Checks = await _Admin.CheckAsync(Actor);
+        }
+    }
+
+    async Task Save()
+    {
+        Busy = true;
+        var result = await _Admin.SaveAsync(Actor, Model);
+        Model = await _Admin.GetAsync(Actor);
+        Checks = result.Readiness ?? await _Admin.CheckAsync(Actor);
+        Show(result);
+        Busy = false;
+    }
+
+    async Task Test()
+    {
+        Busy = true;
+        Message = "";
+        StateHasChanged();
+
+        // The connection is saved first (with the mode as it is saved now), then tested
+        bool wanted = Model.Enabled;
+        Model.Enabled = false;
+        var saved = await _Admin.SaveAsync(Actor, Model);
+
+        if (!saved.Ok)
+        {
+            Show(saved);
+        }
+        else
+        {
+            Show(await _Admin.TestAiAsync(Actor));
+        }
+
+        Model = await _Admin.GetAsync(Actor);
+        Model.Enabled = wanted;
+        Checks = await _Admin.CheckAsync(Actor);
+        Busy = false;
+    }
+
+    async Task AddThisHelpDesk()
+    {
+        Busy = true;
+        Show(await _Admin.AddThisHelpDeskAsync(Actor));
+        Busy = false;
+    }
+
+    void Show(AdminResult result)
+    {
+        Message = result.Message;
+        MessageOk = result.Ok;
+        NotificationService.Notify(new NotificationMessage
+        {
+            Severity = result.Ok ? NotificationSeverity.Success : NotificationSeverity.Warning,
+            Summary = result.Ok ? "Done" : "Check the message",
+            Duration = 3000,
+        });
+    }
+}

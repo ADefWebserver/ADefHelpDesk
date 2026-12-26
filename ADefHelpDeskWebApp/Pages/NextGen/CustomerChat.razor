@@ -1,0 +1,396 @@
+@using ADefHelpDeskWebApp.NextGen
+@using ADefHelpDeskWebApp.NextGen.Ai
+@inject IConversationService _Conversations
+@inject IActorResolver _ActorResolver
+@inject NextGenSettings _Settings
+@inject NavigationManager NavigationManager
+@inject IJSRuntime JSRuntime
+
+@* The customer's side of a conversation. Used on the home page and, during screen help, in the docked panel. *@
+<div class="ng-chat @(Docked ? "ng-chat-docked" : "")">
+    @if (!Loaded)
+    {
+        <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+    }
+    else if (Actor == null)
+    {
+        <h2>@ScreenText.ChatTitle</h2>
+        <p>@ScreenText.NotSignedIn</p>
+        <a class="btn btn-primary" href="Identity/Account/Login">Sign in</a>
+    }
+    else
+    {
+        @if (View == null)
+        {
+            <h2 id="ng-chat-title">@ScreenText.ChatTitle</h2>
+        }
+        else
+        {
+            <div style="display: flex; justify-content: space-between; align-items: baseline">
+                <h4 id="ng-chat-title" style="margin-bottom: 4px">@View.Title</h4>
+                @if (!Docked)
+                {
+                    <a href="" @onclick="NewQuestion" @onclick:preventDefault="true">Ask something else</a>
+                }
+            </div>
+            <small>Ticket #@View.TaskId @if (View.AssignedRoleName != null) { <span>&middot; with @View.AssignedRoleName</span> }</small>
+        }
+
+        @* New answers are announced to screen readers *@
+        <div class="ng-chat-log" role="log" aria-live="polite" aria-labelledby="ng-chat-title">
+            @if (View != null)
+            {
+                @foreach (var message in View.Messages)
+                {
+                    <div class="ng-msg @(message.Author == MessageAuthor.Customer ? "ng-msg-me" : "ng-msg-them")">
+                        <div class="ng-msg-who">@message.AuthorName</div>
+                        <div class="ng-msg-body">@((MarkupString)message.Html)</div>
+                        @if (message.Sources.Count > 0)
+                        {
+                            <div class="ng-msg-sources">
+                                From our help pages:
+                                @foreach (var source in message.Sources)
+                                {
+                                    <span class="ng-source">@source.Title</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                }
+            }
+            @if (Busy)
+            {
+                <div class="ng-msg ng-msg-them" aria-label="@(AiName + " is writing")">
+                    <div class="ng-msg-who">@AiName</div>
+                    <div class="ng-msg-body"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="width: 120px" /></div>
+                </div>
+            }
+        </div>
+
+        @if (Notice != "")
+        {
+            <div class="alert @(NoticeIsProblem ? "alert-warning" : "alert-info")" role="status">@Notice</div>
+        }
+
+        @if (OpenTickets.Count > 0 && View == null)
+        {
+            <div style="margin-bottom: 15px">
+                <b>Your open tickets</b>
+                <ul>
+                    @foreach (var ticket in OpenTickets)
+                    {
+                        <li>
+                            @if (ticket.AiState != null)
+                            {
+                                <a href="" @onclick="@(() => Open(ticket.TaskId))" @onclick:preventDefault="true">#@ticket.TaskId @ticket.Title</a>
+                            }
+                            else
+                            {
+                                <a href="@($"tickets/{ticket.TaskId}")">#@ticket.TaskId @ticket.Title</a>
+                            }
+                            <small> (@ticket.Status)</small>
+                        </li>
+                    }
+                </ul>
+            </div>
+        }
+
+        @if (NeedsRetry && !Busy)
+        {
+            <RadzenButton Text="Try again" Icon="refresh" Click="@Retry" Style="margin-bottom: 10px" />
+        }
+
+        @if (CanType)
+        {
+            <div>
+                <label for="ng-chat-box" class="visually-hidden">Your message</label>
+                <RadzenTextArea @bind-Value=@Text id="ng-chat-box" Rows="@(View == null ? 4 : 3)" Style="width: 100%" Disabled="@Busy"
+                                Placeholder="@(View == null ? "Describe what you need help with" : "Write a reply")"
+                                @oninput="@(e => Text = e.Value?.ToString() ?? "")" data-ai-id="chat-box" />
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px">
+                    <div>
+                        <RadzenButton Text="Send" Icon="send" Click="@Send" Disabled="@(Busy || string.IsNullOrWhiteSpace(Text))" />
+                        @if (SpeechSupported)
+                        {
+                            @* Speech only fills the text box. The browser may send the audio to its maker's service. *@
+                            <RadzenSpeechToTextButton Change="@OnSpeech" Language="en-US" Style="margin-left: 8px"
+                                                      Title="Speak your question. Your browser may send your voice to its maker to turn it into text."
+                                                      StopTitle="Stop listening" />
+                        }
+                    </div>
+                    <small style="@(Text.Length > NextGenLimits.MaxMessageChars ? "color: #c00; font-weight: bold" : "")" aria-live="off">
+                        @Text.Length.ToString("N0") / @NextGenLimits.MaxMessageChars.ToString("N0")
+                        @if (View != null && View.State == AiTicketState.Chatting)
+                        {
+                            <span> &middot; @View.TurnsLeft replies left</span>
+                        }
+                    </small>
+                </div>
+            </div>
+        }
+
+        @if (View != null && !Busy && (View.State == AiTicketState.Chatting || View.State == AiTicketState.Escalated))
+        {
+            <div style="margin-top: 12px">
+                @if (HasAnswer || View.State == AiTicketState.Escalated)
+                {
+                    <RadzenButton Text="That solved it" Icon="check" ButtonStyle="ButtonStyle.Success" Click="@Solve" />
+                }
+                @if (View.State == AiTicketState.Chatting)
+                {
+                    <RadzenButton Text="Send to the team" Icon="support_agent" ButtonStyle="ButtonStyle.Secondary" Click="@SendToTeam" Style="margin-left: 8px" />
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    /// <summary>Opens this conversation instead of the empty box.</summary>
+    [Parameter] public int? TaskId { get; set; }
+
+    /// <summary>True in the docked panel during screen help.</summary>
+    [Parameter] public bool Docked { get; set; }
+
+    /// <summary>Raised when the conversation shown changes (its ticket id, or null).</summary>
+    [Parameter] public EventCallback<ConversationView> ConversationChanged { get; set; }
+
+    HelpDeskActor Actor;
+    bool Loaded = false;
+    bool Busy = false;
+    bool SpeechSupported = false;
+    string AiName = "AI Assistant";
+    string Text = "";
+    string Notice = "";
+    bool NoticeIsProblem = false;
+    ConversationView View;
+    IReadOnlyList<OpenTicket> OpenTickets = new List<OpenTicket>();
+    bool StartAllowed = true;
+
+    // The id of the message being sent. Kept for Try again, so the message is never saved twice.
+    Guid PendingId = Guid.Empty;
+    string PendingText = "";
+
+    bool HasAnswer => View != null && View.Messages.Any(x => x.Author == MessageAuthor.Ai);
+    bool NeedsRetry => (View != null && View.NeedsRetry) || (View == null && PendingId != Guid.Empty && PendingText != "");
+    bool CanType => View == null ? StartAllowed : View.CanType;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        AiName = (await _Settings.GetAsync()).AiName;
+
+        if (Actor != null)
+        {
+            if (TaskId.HasValue)
+            {
+                View = await _Conversations.GetAsync(Actor, TaskId.Value);
+            }
+
+            await RefreshStartAsync();
+            ApplyView();
+        }
+
+        Loaded = true;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                // The speech button is hidden where the browser lacks speech recognition
+                SpeechSupported = await JSRuntime.InvokeAsync<bool>("nextGen.speechSupported");
+                StateHasChanged();
+            }
+            catch (Exception)
+            {
+                SpeechSupported = false;
+            }
+        }
+
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("nextGen.scrollToEnd", ".ng-chat-log");
+        }
+        catch (Exception)
+        {
+            // Not connected yet (prerendering)
+        }
+    }
+
+    async Task RefreshStartAsync()
+    {
+        var check = await _Conversations.CanStartAsync(Actor);
+        OpenTickets = check.OpenTickets;
+        StartAllowed = check.Allowed;
+
+        if (View == null)
+        {
+            Notice = check.Allowed ? "" : (check.Message ?? "");
+            NoticeIsProblem = !check.Allowed;
+        }
+    }
+
+    void ApplyView()
+    {
+        if (View != null)
+        {
+            Notice = View.Notice ?? "";
+            NoticeIsProblem = false;
+        }
+    }
+
+    void OnSpeech(string spoken)
+    {
+        // Speech only fills the text box; the customer reads it and sends it
+        if (!string.IsNullOrWhiteSpace(spoken))
+        {
+            Text = (Text.Trim() + " " + spoken.Trim()).Trim();
+        }
+    }
+
+    async Task Send()
+    {
+        if (string.IsNullOrWhiteSpace(Text) || Busy)
+        {
+            return;
+        }
+
+        if (Text.Length > NextGenLimits.MaxMessageChars)
+        {
+            Notice = ScreenText.TooLong(Text.Length);
+            NoticeIsProblem = true;
+            return;
+        }
+
+        PendingId = Guid.NewGuid();
+        PendingText = Text;
+        await Deliver();
+    }
+
+    async Task Retry()
+    {
+        if (View != null && View.NeedsRetry && View.RetryClientMessageId.HasValue)
+        {
+            PendingId = View.RetryClientMessageId.Value;
+            PendingText = "(retry)";
+        }
+
+        if (PendingId != Guid.Empty)
+        {
+            await Deliver();
+        }
+    }
+
+    async Task Deliver()
+    {
+        Busy = true;
+        Notice = "";
+        StateHasChanged();
+
+        TurnResult result;
+
+        try
+        {
+            result = View == null
+                ? await _Conversations.StartAsync(Actor, PendingId, PendingText)
+                : await _Conversations.ReplyAsync(Actor, View.TaskId, PendingId, PendingText);
+        }
+        catch (Exception)
+        {
+            result = TurnResult.Of(TurnStatus.AiFailed, ScreenText.AiFailed, View?.TaskId);
+        }
+
+        Busy = false;
+
+        // The message is saved unless it was refused before saving
+        bool saved = result.Status is not (TurnStatus.TooLong or TurnStatus.Empty or TurnStatus.TooManyOpen or TurnStatus.DailyLimit
+            or TurnStatus.NoTurnsLeft or TurnStatus.NotFound or TurnStatus.NotAvailable);
+
+        if (saved)
+        {
+            Text = "";
+        }
+
+        if (result.Status is not (TurnStatus.AiFailed or TurnStatus.Busy))
+        {
+            PendingId = Guid.Empty;
+            PendingText = "";
+        }
+
+        if (result.TaskId.HasValue)
+        {
+            View = await _Conversations.GetAsync(Actor, result.TaskId.Value);
+            await ConversationChanged.InvokeAsync(View);
+        }
+
+        await RefreshStartAsync();
+        ApplyView();
+
+        if (!string.IsNullOrEmpty(result.Message))
+        {
+            Notice = result.Message;
+            NoticeIsProblem = result.Status is TurnStatus.TooLong or TurnStatus.TooManyOpen or TurnStatus.DailyLimit or TurnStatus.AiFailed
+                or TurnStatus.NoTurnsLeft or TurnStatus.NotAvailable or TurnStatus.NotFound;
+        }
+    }
+
+    async Task Solve()
+    {
+        Busy = true;
+        await _Conversations.SolveAsync(Actor, View.TaskId);
+        await ReloadAsync();
+    }
+
+    async Task SendToTeam()
+    {
+        Busy = true;
+        Notice = "";
+        StateHasChanged();
+        await _Conversations.EscalateAsync(Actor, View.TaskId, EscalateReason.CustomerAsked);
+        await ReloadAsync();
+    }
+
+    async Task ReloadAsync()
+    {
+        View = await _Conversations.GetAsync(Actor, View.TaskId);
+        Busy = false;
+        await RefreshStartAsync();
+        ApplyView();
+        await ConversationChanged.InvokeAsync(View);
+    }
+
+    async Task Open(int taskId)
+    {
+        View = await _Conversations.GetAsync(Actor, taskId);
+        PendingId = Guid.Empty;
+        Text = "";
+        ApplyView();
+        await ConversationChanged.InvokeAsync(View);
+    }
+
+    async Task NewQuestion()
+    {
+        View = null;
+        PendingId = Guid.Empty;
+        Text = "";
+        await RefreshStartAsync();
+        await ConversationChanged.InvokeAsync(null);
+    }
+
+    /// <summary>Reloads the conversation from outside, for example after a screen help step.</summary>
+    public async Task RefreshAsync()
+    {
+        if (View != null && Actor != null)
+        {
+            View = await _Conversations.GetAsync(Actor, View.TaskId);
+            ApplyView();
+            StateHasChanged();
+        }
+    }
+}

@@ -46,6 +46,18 @@
                     <RadzenSplitButtonItem Text="Clear Search" Value="Clear" />
                 </ChildContent>
             </RadzenSplitButton> <RadzenTextBox @bind-Value=@SearchString Placeholder="Ticket # Or Search Text" />
+            @if (IsAdmin)
+            {
+                @* Staff start with the tickets of their own roles. Nobody loses access: one click shows every ticket. *@
+                <span style="margin-left: 20px" data-ai-id="ticket-department-filter">
+                    <RadzenSelectBar @bind-Value=@MyDepartments TValue="bool" Change="@(async _ => await grid.Reload())">
+                        <Items>
+                            <RadzenSelectBarItem Text="My departments" Value="true" />
+                            <RadzenSelectBarItem Text="All tickets" Value="false" />
+                        </Items>
+                    </RadzenSelectBar>
+                </span>
+            }
         </p>
     </div>
     <div class="row">
@@ -88,6 +100,17 @@
                         </FilterTemplate>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="DTOTask" Property="assignedRoleName" Title="Assigned" Sortable=true Width="50px">
+                        <Template Context="data">
+                            @data.assignedRoleName
+                            @if (data.aiState == "Escalated")
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="AI follows up" Style="margin-left: 4px" title="This ticket started as a conversation with the AI. Open it and use the AI tab to tell the AI the answer." />
+                            }
+                            else if (data.aiState == "Chatting")
+                            {
+                                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="AI is answering" Style="margin-left: 4px" />
+                            }
+                        </Template>
                         <FilterTemplate>
                             <RadzenDropDown Data=@rolesDropdown @bind-Value=@AssignedRoleId
                                         TextProperty="ItemLabel"
@@ -131,6 +154,7 @@
 
     private bool IsAuthenticated = false;
     private bool IsAdmin = false;
+    private bool MyDepartments = true;
     private System.Security.Claims.ClaimsPrincipal CurrentUser;
     private DTOUser objCurrentUser = new DTOUser() { userId = -1 };
     private RadzenDataGrid<DTOTask> grid;
@@ -168,6 +192,12 @@
             IsAuthenticated = true;
             IsAdmin = UtilitySecurity.IsAdministrator(CurrentUser.Identity.Name ?? "", strDefaultConnection);
             objCurrentUser = UtilitySecurity.UserFromUserName(CurrentUser.Identity.Name, strDefaultConnection);
+
+            // A Super Administrator who is in no role has no departments: show every ticket
+            if (IsAdmin && UtilitySecurity.UsersRoleIds(objCurrentUser.userId, strDefaultConnection).Count == 0)
+            {
+                MyDepartments = false;
+            }
         }
         else
         {
@@ -354,6 +384,7 @@
                 new SearchTaskParameters()
                     {
                         userId = objCurrentUser.userId.ToString(),
+                        myDepartments = IsAdmin && MyDepartments,
                         searchText = SearchString,
                         status = Status,
                         priority = Priority,

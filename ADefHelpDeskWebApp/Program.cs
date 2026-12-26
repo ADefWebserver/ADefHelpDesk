@@ -223,6 +223,8 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.IAiClientProvider, ADefHelpDeskWebApp.NextGen.Ai.AiClientProvider>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Knowledge.IKnowledgeStore, ADefHelpDeskWebApp.NextGen.Knowledge.KnowledgeStore>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.AiLogWriter>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.NextGenAdminService>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.RoleConflictService>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.ISupportAgent, ADefHelpDeskWebApp.NextGen.Ai.SupportAgent>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.ITicketRouter, ADefHelpDeskWebApp.NextGen.Ai.TicketRouter>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.TicketLifecycle>();
@@ -230,6 +232,9 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Staff.IStaffAssistService, ADefHelpDeskWebApp.NextGen.Staff.StaffAssistService>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Staff.InsightsJob>();
             builder.Services.AddHostedService<ADefHelpDeskWebApp.NextGen.NextGenWorker>();
+
+            // MCP: personal access tokens, two endpoints, rate limit
+            ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.AddHelpDeskMcp(builder.Services);
 
             // Radzen Services
             builder.Services.AddScoped<DialogService>();
@@ -286,15 +291,22 @@ namespace ADefHelpDeskWebApp
             app.UseHttpsRedirection();
             app.UseStaticFiles();
             app.UseCookiePolicy();
+
+            // An MCP endpoint that is switched off answers 404, before anyone is asked to sign in
+            ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.UseHelpDeskMcpSwitches(app);
+
             app.UseAuthentication();
             app.UseAuthorization();
-            app.UseRouting();
+            app.UseRateLimiter();
 
             app.UseAntiforgery();
 
             app.MapDefaultEndpoints();
 
             app.MapControllers();
+
+            // /mcp/customer and /mcp/admin
+            ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.MapHelpDeskMcp(app);
 
             // OpenAPI document at /openapi/v1.json and Scalar UI at /scalar/v1
             app.MapOpenApi();

@@ -23,6 +23,7 @@
 @inject RoleController _RoleController
 @inject CategoryTreeController _CategoryTreeController
 @inject LogController _LogController
+@inject Microsoft.EntityFrameworkCore.IDbContextFactory<AdefHelpDeskBase.Models.DataContext.ADefHelpDeskContext> _NextGenDbFactory
 @inject ApplicationSettingsController _ApplicationSettingsController
 @inject TaskController _TaskController
 @inject UploadTaskController _UploadTaskController
@@ -363,6 +364,13 @@
                         </RadzenDataList>
                     </RadzenTabsItem>
                 }
+                @if (IsAdmin == true && HasAiTicket)
+                {
+                    @* Tickets that started as a conversation with the AI *@
+                    <RadzenTabsItem Text="AI">
+                        <ADefHelpDeskWebApp.Pages.NextGen.TicketAiPanel TaskId="@SelectedTaskForm.TaskId" />
+                    </RadzenTabsItem>
+                }
                 @if (IsAdmin == true)
                 {
                     <RadzenTabsItem Text="Logs">
@@ -396,6 +404,7 @@
     private DTOTaskForm SelectedTaskForm = new DTOTaskForm();
 
     private bool IsAdmin = false;
+    private bool HasAiTicket = false;
     private bool ShowManualUser = true;
     private System.Security.Claims.ClaimsPrincipal CurrentUser;
     private DTOUser objCurrentUser = new DTOUser() { userId = -1 };
@@ -448,6 +457,18 @@
         PopulateDropdowns();
 
         SelectedTaskForm = ConvertDTOTaskToDTOTaskForm(SelectedTask);
+
+        // Does this ticket have an AI conversation? (The table exists once the database is at version 6.)
+        try
+        {
+            int intTaskId = SelectedTask.taskId ?? -1;
+            using var aiContext = _NextGenDbFactory.CreateDbContext();
+            HasAiTicket = IsAdmin && aiContext.AdefHelpDeskAiTicket.Any(x => x.TaskId == intTaskId);
+        }
+        catch
+        {
+            HasAiTicket = false;
+        }
         TaskDetailsComments = SelectedTaskForm.colDTOTaskDetail.Where(x => x.detailType != "Work").ToList();
         TaskDetailsWork = SelectedTaskForm.colDTOTaskDetail.Where(x => x.detailType == "Work").ToList();
         colAllTags = _CategoryTreeController.GetCategoryTree(!IsAdmin, false, SelectedTaskForm.selectedTreeNodes ?? new List<int>());

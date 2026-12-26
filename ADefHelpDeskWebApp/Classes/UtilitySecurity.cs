@@ -272,6 +272,20 @@ namespace ADefHelpDeskWebApp.Classes
         }
         #endregion
 
+        #region public static List<int> UsersRoleIds(int UserId, string DefaultConnection)
+        /// <summary>The ids of the roles a user belongs to.</summary>
+        public static List<int> UsersRoleIds(int UserId, string DefaultConnection)
+        {
+            var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
+            optionsBuilder.UseSqlServer(DefaultConnection);
+
+            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
+            {
+                return context.AdefHelpDeskUserRoles.Where(x => x.UserId == UserId).Select(x => x.RoleId).ToList();
+            }
+        }
+        #endregion
+
         #region public static bool IsAdministrator(string CurrentUser, string DefaultConnection)
         public static bool IsAdministrator(string CurrentUser, string DefaultConnection)
         {

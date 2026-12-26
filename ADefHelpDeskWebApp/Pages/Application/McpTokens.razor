@@ -1,0 +1,178 @@
+@page "/mcptokens"
+@using ADefHelpDeskWebApp.NextGen
+@using ADefHelpDeskWebApp.NextGen.Mcp
+@inject McpTokenService _Tokens
+@inject IActorResolver _ActorResolver
+@inject ADefHelpDeskWebApp.NextGen.NextGenSettings _Settings
+@inject NavigationManager NavigationManager
+
+<h3>Access tokens</h3>
+
+@if (Actor == null)
+{
+    @if (Loaded)
+    {
+        <p>Please sign in to manage your access tokens.</p>
+    }
+}
+else
+{
+    <p>
+        An access token lets an AI tool that supports MCP use this help desk as you. Treat a token like a password.
+        Tools that can only sign in with OAuth cannot connect.
+    </p>
+
+    @if (!CustomerOn && !AdminOn)
+    {
+        <div class="alert alert-info" role="alert">MCP is switched off on this help desk. Tokens will work once an administrator turns it on.</div>
+    }
+    else
+    {
+        <ul>
+            @if (CustomerOn)
+            {
+                <li>Customer endpoint: <code>@(BaseUrl)mcp/customer</code></li>
+            }
+            @if (AdminOn && Actor.IsStaff)
+            {
+                <li>Administrator endpoint: <code>@(BaseUrl)mcp/admin</code></li>
+            }
+        </ul>
+    }
+
+    @if (Message != "")
+    {
+        <div class="alert alert-danger" role="alert">@Message</div>
+    }
+
+    @if (NewToken != null)
+    {
+        <div class="alert alert-success" role="alert">
+            <b>Copy this token now. It is shown only once.</b>
+            <div style="margin: 8px 0"><code style="font-size: 15px; word-break: break-all">@NewToken</code></div>
+            <small>Send it as <code>Authorization: Bearer @(NewToken.Substring(0, 10))...</code></small>
+            <div style="margin-top: 8px"><RadzenButton Text="I have copied it" Size="ButtonSize.Small" Click="@(() => NewToken = null)" /></div>
+        </div>
+    }
+
+    <RadzenCard Style="margin-bottom: 20px">
+        <b>Create a token</b>
+        <div class="row" style="margin-top: 8px">
+            <div class="col-md-4">
+                <RadzenLabel Text="Name" Component="TokenName" />
+                <RadzenTextBox @bind-Value=@Name Name="TokenName" MaxLength="100" Style="width: 100%" Placeholder="The tool or device that will use it" />
+            </div>
+            <div class="col-md-3">
+                <RadzenLabel Text="For" Component="TokenScope" />
+                <RadzenDropDown @bind-Value=@Scope Name="TokenScope" Data=@Scopes TextProperty="Text" ValueProperty="Value" TValue="string" Style="width: 100%" />
+            </div>
+            <div class="col-md-2">
+                <RadzenLabel Text="Valid for (days)" Component="TokenDays" />
+                <RadzenNumeric @bind-Value=@Days Name="TokenDays" TValue="int" Min="1" Max="@McpTokenService.MaxDays" Style="width: 100%" />
+            </div>
+            <div class="col-md-3" style="padding-top: 24px">
+                <RadzenButton Text="Create" Icon="key" Click="@Create" />
+            </div>
+        </div>
+    </RadzenCard>
+
+    <RadzenDataGrid Data="@Tokens" TItem="McpTokenInfo" AllowPaging="false">
+        <EmptyTemplate><p style="margin: 10px">You have no tokens.</p></EmptyTemplate>
+        <Columns>
+            <RadzenDataGridColumn TItem="McpTokenInfo" Property="Name" Title="Name" />
+            <RadzenDataGridColumn TItem="McpTokenInfo" Title="Token" Width="150px">
+                <Template Context="token"><code>@token.Prefix...</code></Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="McpTokenInfo" Title="For" Width="140px">
+                <Template Context="token">@(token.Scope == McpScopes.Admin ? "Administrator" : "Customer")</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="McpTokenInfo" Title="Expires" Width="170px">
+                <Template Context="token">@token.ExpiresUtc.ToLocalTime().ToString("g")</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="McpTokenInfo" Title="Last used" Width="170px">
+                <Template Context="token">@(token.LastUsedUtc.HasValue ? token.LastUsedUtc.Value.ToLocalTime().ToString("g") : "Never")</Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="McpTokenInfo" Title="" Width="170px">
+                <Template Context="token">
+                    @if (token.RevokedUtc.HasValue)
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Revoked" />
+                    }
+                    else if (token.ExpiresUtc <= DateTime.UtcNow)
+                    {
+                        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Expired" />
+                    }
+                    else
+                    {
+                        <RadzenButton Text="Revoke" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => Revoke(token))" />
+                    }
+                </Template>
+            </RadzenDataGridColumn>
+        </Columns>
+    </RadzenDataGrid>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    HelpDeskActor Actor;
+    bool Loaded = false;
+    bool CustomerOn = false;
+    bool AdminOn = false;
+    string BaseUrl = "";
+    string Message = "";
+    string NewToken;
+    string Name = "";
+    string Scope = McpScopes.Customer;
+    int Days = McpTokenService.DefaultDays;
+    IReadOnlyList<McpTokenInfo> Tokens = new List<McpTokenInfo>();
+
+    record Choice(string Text, string Value);
+    List<Choice> Scopes = new() { new("Customer endpoint", McpScopes.Customer) };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        Loaded = true;
+
+        if (Actor == null)
+        {
+            return;
+        }
+
+        var options = await _Settings.GetAsync();
+        CustomerOn = options.McpCustomerEnabled;
+        AdminOn = options.McpAdminEnabled;
+        BaseUrl = string.IsNullOrEmpty(options.PublicBaseUrl) ? NavigationManager.BaseUri : options.PublicBaseUrl + "/";
+
+        if (Actor.IsStaff)
+        {
+            Scopes.Add(new("Administrator endpoint", McpScopes.Admin));
+        }
+
+        Tokens = await _Tokens.ListAsync(Actor);
+    }
+
+    async Task Create()
+    {
+        Message = "";
+        var created = await _Tokens.CreateAsync(Actor, Name, Scope, Days);
+
+        if (!created.Ok)
+        {
+            Message = created.Message;
+            return;
+        }
+
+        NewToken = created.Token;
+        Name = "";
+        Tokens = await _Tokens.ListAsync(Actor);
+    }
+
+    async Task Revoke(McpTokenInfo token)
+    {
+        await _Tokens.RevokeAsync(Actor, token.TokenId);
+        Tokens = await _Tokens.ListAsync(Actor);
+    }
+}

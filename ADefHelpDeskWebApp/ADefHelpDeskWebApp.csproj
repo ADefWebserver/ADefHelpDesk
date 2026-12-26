@@ -33,6 +33,7 @@
 		<PackageReference Include="Blazored.TextEditor" Version="1.1.0" />
 		<PackageReference Include="Microsoft.Extensions.AI" Version="11.1.0" />
 		<PackageReference Include="Microsoft.Extensions.AI.OpenAI" Version="11.1.0" />
+		<PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
 		<PackageReference Include="Radzen.Blazor" Version="10.3.2" />
 		<PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />

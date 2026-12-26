@@ -1,0 +1,273 @@
+@page "/roleconflicts"
+@using ADefHelpDeskWebApp.NextGen
+@inject AiRoleService _Roles
+@inject RoleConflictService _Conflicts
+@inject IActorResolver _ActorResolver
+
+<h3>Check role descriptions</h3>
+
+@if (Actor == null || !Actor.IsSuperUser)
+{
+    @if (Loaded)
+    {
+        <p>Must be a Super Administrator to see this page.</p>
+    }
+}
+else
+{
+    <p>The AI sends a ticket to the role whose description fits best. This wizard looks for descriptions that overlap, contradict each other or leave gaps. <b>Nothing is saved until the last step.</b></p>
+
+    @if (Error != "")
+    {
+        <div class="alert alert-danger" role="alert">@Error</div>
+    }
+
+    <RadzenSteps @bind-SelectedIndex=@Step ShowStepsButtons="false">
+        <Steps>
+            <RadzenStepsItem Text="Catch-all" Disabled="true">
+                <h4>Step 1: choose the catch-all role</h4>
+                <p>One role receives every ticket that no other role fits. It must have at least one member.</p>
+                <RadzenRadioButtonList @bind-Value=@CatchAllId TValue="int" Orientation="Orientation.Vertical">
+                    <Items>
+                        @foreach (var role in Roles)
+                        {
+                            <RadzenRadioButtonListItem Text="@($"{role.RoleName} ({role.MemberCount} members)")" Value="@role.RoleId" />
+                        }
+                    </Items>
+                </RadzenRadioButtonList>
+                <div style="margin-top: 15px">
+                    <RadzenButton Text="Continue" Click="@SaveCatchAll" Disabled="@(CatchAllId == 0 || Busy)" />
+                </div>
+            </RadzenStepsItem>
+            <RadzenStepsItem Text="Compare" Disabled="true">
+                <h4>Step 2: compare all descriptions</h4>
+                @if (Busy)
+                {
+                    <p>The AI is comparing @Roles.Count descriptions...</p>
+                    <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+                }
+                else if (Conflicts != null && Conflicts.Count == 0)
+                {
+                    <div class="alert alert-success" role="alert">No conflicts were found. The descriptions were not changed.</div>
+                    <RadzenButton Text="Check again" Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="@Compare" />
+                    <a href="userassignmentroles" style="margin-left: 12px">Back to Roles</a>
+                }
+                else
+                {
+                    <RadzenButton Text="Compare" Icon="compare_arrows" Click="@Compare" />
+                }
+            </RadzenStepsItem>
+            <RadzenStepsItem Text="Resolve" Disabled="true">
+                @if (Current != null)
+                {
+                    <h4>Step 3: conflict @(Index + 1) of @Conflicts.Count <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@Current.Kind" /></h4>
+                    <p>@Current.Explanation</p>
+                    <RadzenCard Style="margin-bottom: 15px">
+                        <b>Example ticket</b>
+                        <p style="margin: 6px 0 0 0; white-space: pre-wrap">@Current.ExampleTicket</p>
+                    </RadzenCard>
+                    @foreach (int roleId in Current.ProposedDescriptions.Keys)
+                    {
+                        <div style="margin-bottom: 15px">
+                            <b>@Name(roleId)</b>
+                            <p style="margin: 4px 0"><small>Now: @Working[roleId]</small></p>
+                            <RadzenTextArea @bind-Value=@Edits[roleId] Rows="3" Style="width: 100%" />
+                        </div>
+                    }
+                    <RadzenButton Text="Use this" Icon="done" ButtonStyle="ButtonStyle.Success" Click="@UseSuggestion" />
+                    <RadzenButton Text="Skip" ButtonStyle="ButtonStyle.Light" Click="@Skip" Style="margin-left: 8px" />
+                    <p style="margin-top: 8px"><small>You can edit the suggested text before you use it.</small></p>
+                }
+            </RadzenStepsItem>
+            <RadzenStepsItem Text="Review" Disabled="true">
+                <h4>Step 4: before and after</h4>
+                @if (!Changed.Any())
+                {
+                    <p>You skipped every suggestion. Nothing will be changed.</p>
+                }
+                <table class="table">
+                    <thead><tr><th style="width: 16%">Role</th><th style="width: 42%">Before</th><th style="width: 42%">After</th></tr></thead>
+                    <tbody>
+                        @foreach (var role in Roles)
+                        {
+                            bool changed = Working[role.RoleId] != role.TicketDescription;
+                            <tr style="@(changed ? "background: #fff8e1" : "")">
+                                <td>@role.RoleName @if (role.IsCatchAll) { <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Catch-all" /> }</td>
+                                <td style="white-space: pre-wrap">@role.TicketDescription</td>
+                                <td style="white-space: pre-wrap">@(changed ? Working[role.RoleId] : "(no change)")</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+                @if (Saved)
+                {
+                    <div class="alert alert-success" role="alert">The descriptions were saved.</div>
+                    <RadzenButton Text="Check again" Icon="refresh" Click="@Restart" />
+                    <a href="userassignmentroles" style="margin-left: 12px">Back to Roles</a>
+                }
+                else
+                {
+                    <RadzenButton Text="Save all" Icon="save" ButtonStyle="ButtonStyle.Success" Click="@SaveAll" Disabled="@(Busy || !Changed.Any())" />
+                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@Restart" Style="margin-left: 8px" />
+                }
+            </RadzenStepsItem>
+        </Steps>
+    </RadzenSteps>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    HelpDeskActor Actor;
+    bool Loaded = false;
+    bool Busy = false;
+    bool Saved = false;
+    string Error = "";
+    int Step = 0;
+
+    List<AiRoleInfo> Roles = new();
+    int CatchAllId = 0;
+    IReadOnlyList<RoleConflict> Conflicts;
+    int Index = 0;
+    RoleConflict Current => Conflicts != null && Index < Conflicts.Count ? Conflicts[Index] : null;
+
+    // Descriptions as they would be after the choices made so far, and the text boxes of the current conflict
+    Dictionary<int, string> Working = new();
+    Dictionary<int, string> Edits = new();
+
+    IEnumerable<AiRoleInfo> Changed => Roles.Where(x => Working.TryGetValue(x.RoleId, out var text) && text != x.TicketDescription);
+
+    string Name(int roleId) => Roles.FirstOrDefault(x => x.RoleId == roleId)?.RoleName ?? "Role " + roleId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        Loaded = true;
+
+        if (Actor != null && Actor.IsSuperUser)
+        {
+            await Restart();
+        }
+    }
+
+    async Task Restart()
+    {
+        Error = "";
+        Saved = false;
+        Conflicts = null;
+        Index = 0;
+        Roles = (await _Roles.GetAllAsync()).ToList();
+        Working = Roles.ToDictionary(x => x.RoleId, x => x.TicketDescription);
+        var catchAll = Roles.Where(x => x.IsCatchAll).ToList();
+        CatchAllId = catchAll.Count == 1 ? catchAll[0].RoleId : 0;
+
+        // Step 1 only when no catch-all is chosen yet
+        Step = CatchAllId == 0 ? 0 : 1;
+    }
+
+    async Task SaveCatchAll()
+    {
+        Busy = true;
+        Error = "";
+        var role = Roles.First(x => x.RoleId == CatchAllId);
+        var result = await _Roles.SaveAsync(Actor, role.RoleId, role.TicketDescription, true, role.SuggestOnComments, role.CanApproveKb, role.RowVer);
+        Busy = false;
+
+        if (!result.Ok)
+        {
+            Error = result.Message;
+            return;
+        }
+
+        await Restart();
+    }
+
+    async Task Compare()
+    {
+        Busy = true;
+        Error = "";
+        Conflicts = null;
+        StateHasChanged();
+
+        try
+        {
+            Roles = (await _Roles.GetAllAsync()).ToList();
+            Working = Roles.ToDictionary(x => x.RoleId, x => x.TicketDescription);
+            Conflicts = await _Conflicts.FindAsync(Actor, Roles);
+            Index = 0;
+
+            if (Conflicts.Count > 0)
+            {
+                LoadEdits();
+                Step = 2;
+            }
+        }
+        catch (Exception ex)
+        {
+            // The descriptions are unchanged
+            Error = "The AI could not compare the descriptions: " + ex.GetBaseException().Message + " Nothing was changed.";
+        }
+
+        Busy = false;
+    }
+
+    void LoadEdits()
+    {
+        Edits = Current == null ? new() : Current.ProposedDescriptions.ToDictionary(x => x.Key, x => x.Value);
+    }
+
+    void UseSuggestion()
+    {
+        foreach (var (roleId, text) in Edits)
+        {
+            Working[roleId] = (text ?? "").Trim();
+        }
+
+        Next();
+    }
+
+    void Skip() => Next();
+
+    void Next()
+    {
+        Index++;
+
+        if (Current == null)
+        {
+            Step = 3;
+        }
+        else
+        {
+            LoadEdits();
+        }
+    }
+
+    async Task SaveAll()
+    {
+        Busy = true;
+        Error = "";
+
+        var changes = Changed.ToDictionary(x => x.RoleId, x => Working[x.RoleId]);
+        var versions = Roles.ToDictionary(x => x.RoleId, x => x.RowVer);
+        var result = await _Roles.SaveDescriptionsAsync(Actor, changes, versions);
+        Busy = false;
+
+        if (result.Ok)
+        {
+            Saved = true;
+            Roles = (await _Roles.GetAllAsync()).ToList();
+            Working = Roles.ToDictionary(x => x.RoleId, x => x.TicketDescription);
+            return;
+        }
+
+        Error = result.Message;
+
+        if (result.Conflict)
+        {
+            // Changed by someone else: compare again from the current descriptions
+            Step = 1;
+            await Compare();
+        }
+    }
+}

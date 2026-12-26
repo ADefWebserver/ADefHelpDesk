@@ -1,0 +1,380 @@
+@using ADefHelpDeskWebApp.Logging
+@using ADefHelpDeskWebApp.NextGen
+@using ADefHelpDeskWebApp.NextGen.Ai
+@using ADefHelpDeskWebApp.NextGen.Staff
+@using Microsoft.AspNetCore.Components.Forms
+@inject IStaffAssistService _Staff
+@inject IActorResolver _ActorResolver
+@inject ILogStore _LogStore
+@inject NextGenSettings _Settings
+
+@* The staff side of an AI ticket: what the AI tried, the staff thread, the email draft and page proposals.
+   The customer never sees this panel or the thread in it. *@
+@if (Thread != null)
+{
+    @if (Message != "")
+    {
+        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+    }
+
+    <RadzenCard Style="margin-bottom: 12px">
+        <b>What @Thread.AiName tried</b>
+        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@StateText" Style="margin-left: 8px" />
+        @if (!string.IsNullOrWhiteSpace(Thread.StaffSummary))
+        {
+            <p style="margin: 8px 0 4px 0"><b>Summary:</b> @Thread.StaffSummary</p>
+        }
+        @if (!string.IsNullOrWhiteSpace(Thread.RoutingReason))
+        {
+            <p style="margin: 4px 0"><b>Why it was sent here:</b> @Thread.RoutingReason</p>
+        }
+        @if (AiLog.Count == 0)
+        {
+            <p style="margin: 4px 0"><small>The AI did not search for this ticket.</small></p>
+        }
+        else
+        {
+            <table class="table table-sm" style="margin-top: 8px; font-size: 13px">
+                <thead><tr><th>When</th><th>Step</th><th>Searched for / read</th><th>Pages</th><th>Result</th><th>Tokens</th></tr></thead>
+                <tbody>
+                    @foreach (var row in AiLog)
+                    {
+                        <tr>
+                            <td>@row.CreatedUtc.ToLocalTime().ToString("g")</td>
+                            <td>@StepText(row.Step)</td>
+                            <td>@row.Query</td>
+                            <td>@row.Pages.Replace(";", ", ")</td>
+                            <td>@row.Outcome</td>
+                            <td>@(row.InputTokens + row.OutputTokens)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            @if (AiLogContinuation != null)
+            {
+                <RadzenButton Text="Load more" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@LoadAiLog" />
+            }
+        }
+    </RadzenCard>
+
+    <RadzenCard Style="margin-bottom: 12px">
+        <b>Tell @Thread.AiName the answer</b>
+        <p><small>Explain what the customer should do. @Thread.AiName writes the email for you to approve, and may propose a help page so the next customer is answered without staff. The customer cannot see this thread.</small></p>
+        <div class="ng-panel-thread">
+            @foreach (var item in Thread.Messages)
+            {
+                <div class="ng-msg @(item.Author == MessageAuthor.Ai ? "ng-msg-them" : "ng-msg-me")">
+                    <div class="ng-msg-who">@item.AuthorName &middot; @item.Created.ToString("g")</div>
+                    <div class="ng-msg-body">@((MarkupString)item.Html)</div>
+                </div>
+            }
+            @if (Busy)
+            {
+                <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+            }
+        </div>
+        <RadzenTextArea @bind-Value=@Text Rows="3" Style="width: 100%" Disabled="@Busy" Placeholder="@($"Tell {Thread.AiName} what the answer is")" />
+        <div style="margin-top: 6px">
+            <InputFile OnChange="@OnFiles" multiple disabled="@Busy" />
+            <small>Up to 5 files, 10 MB each. Images and plain text are read by the AI; other files are listed by name.</small>
+            @if (Files.Count > 0)
+            {
+                <div><small>Attached: @string.Join(", ", Files.Select(x => x.FileName)) <a href="" @onclick="@(() => Files.Clear())" @onclick:preventDefault="true">remove</a></small></div>
+            }
+        </div>
+        <div style="margin-top: 8px">
+            <RadzenButton Text="Send" Icon="send" Click="@Send" Disabled="@(Busy || (string.IsNullOrWhiteSpace(Text) && Files.Count == 0))" />
+            @if (Thread.LastCustomerCommentId.HasValue && SuggestionsOn)
+            {
+                <RadzenButton Text="Suggest a reply" Icon="lightbulb" ButtonStyle="ButtonStyle.Light" Click="@Suggest" Disabled="@Busy" Style="margin-left: 8px" />
+            }
+        </div>
+        @if (Suggestion != null)
+        {
+            <div style="margin-top: 10px; border-left: 3px solid #ffb300; padding-left: 10px">
+                <b>Suggested reply</b> <small>(not sent; copy what is useful)</small>
+                <div>@((MarkupString)MarkdownRenderer.ToHtml(Suggestion))</div>
+            </div>
+        }
+    </RadzenCard>
+
+    @if (Draft != null)
+    {
+        <RadzenCard Style="margin-bottom: 12px">
+            <b>Email to the customer</b> <small>(nothing is sent until you click Send)</small>
+            <div style="margin-top: 8px">
+                <RadzenLabel Text="Subject" Component="DraftSubject" />
+                <RadzenTextBox @bind-Value=@DraftSubject Name="DraftSubject" MaxLength="200" Style="width: 100%" />
+            </div>
+            <RadzenTabs Style="margin-top: 8px">
+                <Tabs>
+                    <RadzenTabsItem Text="Write">
+                        <RadzenTextArea @bind-Value=@DraftBody Rows="8" Style="width: 100%" />
+                    </RadzenTabsItem>
+                    <RadzenTabsItem Text="Preview">
+                        <p>Hello ...,</p>
+                        <div>@((MarkupString)MarkdownRenderer.ToHtml(DraftBody))</div>
+                        <p>@(DraftAsMe ? Actor.DisplayName : Thread.AiName + ", AI assistant")</p>
+                    </RadzenTabsItem>
+                </Tabs>
+            </RadzenTabs>
+            <div style="margin-top: 8px">
+                <RadzenCheckBox @bind-Value=@DraftAsMe Name="DraftAsMe" TValue="bool" />
+                <RadzenLabel Text="@($"Send as me ({Actor.DisplayName}) instead of {Thread.AiName}")" Component="DraftAsMe" Style="margin-left: 8px" />
+            </div>
+            <div style="margin-top: 4px">
+                <RadzenCheckBox @bind-Value=@ResolveTicket Name="DraftResolve" TValue="bool" />
+                <RadzenLabel Text="Also set the ticket to Resolved" Component="DraftResolve" Style="margin-left: 8px" />
+            </div>
+            <div style="margin-top: 10px">
+                <RadzenButton Text="Send" Icon="mail" ButtonStyle="ButtonStyle.Success" Click="@Approve" Disabled="@Busy" />
+                <RadzenButton Text="Save draft" ButtonStyle="ButtonStyle.Light" Click="@SaveDraft" Disabled="@Busy" Style="margin-left: 8px" />
+                <RadzenButton Text="Discard" ButtonStyle="ButtonStyle.Danger" Click="@Discard" Disabled="@Busy" Style="margin-left: 8px" />
+            </div>
+        </RadzenCard>
+    }
+
+    @if (Thread.Proposals.Count > 0)
+    {
+        <RadzenCard>
+            <b>Proposed help pages from this ticket</b>
+            <ul style="margin-bottom: 4px">
+                @foreach (var proposal in Thread.Proposals)
+                {
+                    <li>@proposal.Title <small>(@proposal.Path)</small></li>
+                }
+            </ul>
+            <a href="knowledgeproposals">Review and apply</a>
+        </RadzenCard>
+    }
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    [Parameter] public int TaskId { get; set; }
+
+    /// <summary>Raised after an answer was sent, so the ticket page can reload its comments.</summary>
+    [Parameter] public EventCallback AnswerSent { get; set; }
+
+    HelpDeskActor Actor;
+    StaffThreadView Thread;
+    List<AiLogRow> AiLog = new();
+    string AiLogContinuation;
+    bool Busy = false;
+    bool SuggestionsOn = false;
+    string Message = "";
+    bool MessageOk = true;
+    string Text = "";
+    string Suggestion;
+    List<StaffFile> Files = new();
+
+    DraftView Draft;
+    string DraftSubject = "";
+    string DraftBody = "";
+    bool DraftAsMe = false;
+    bool ResolveTicket = false;
+
+    string StateText => Thread.State switch
+    {
+        AiTicketState.Chatting => "The AI is still answering",
+        AiTicketState.Solved => "Solved by the customer",
+        AiTicketState.TimedOut => "Closed: no reply",
+        _ => "AI follows up",
+    };
+
+    string StepText(string step) => step switch
+    {
+        "kb_search" => "Search",
+        "kb_read" => "Read a page",
+        "answer" => "Answer",
+        "route" => "Choose a team",
+        "staff" => "Staff thread",
+        "suggest" => "Suggestion",
+        _ => step,
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+
+        if (Actor == null || !Actor.IsStaff)
+        {
+            return;
+        }
+
+        SuggestionsOn = (await _Settings.GetAsync()).SuggestOnComments != SuggestMode.Off;
+        await LoadAsync();
+        await LoadAiLog();
+    }
+
+    async Task LoadAsync()
+    {
+        Thread = await _Staff.GetThreadAsync(Actor, TaskId);
+        SetDraft(Thread?.Draft);
+    }
+
+    void SetDraft(DraftView draft)
+    {
+        Draft = draft;
+
+        if (draft != null)
+        {
+            DraftSubject = draft.Subject;
+            DraftBody = draft.BodyMarkdown;
+            DraftAsMe = draft.SendAs == SendAs.Staff;
+        }
+    }
+
+    async Task LoadAiLog()
+    {
+        try
+        {
+            var page = await _LogStore.ReadAiAsync(TaskId, 20, AiLogContinuation);
+            AiLog.AddRange(page.Rows);
+            AiLogContinuation = page.Continuation;
+        }
+        catch (Exception)
+        {
+            AiLogContinuation = null;
+        }
+    }
+
+    async Task OnFiles(InputFileChangeEventArgs e)
+    {
+        Message = "";
+
+        foreach (var file in e.GetMultipleFiles(StaffAssistService.MaxFiles + 1))
+        {
+            if (Files.Count >= StaffAssistService.MaxFiles)
+            {
+                Message = $"At most {StaffAssistService.MaxFiles} files can be sent with one message.";
+                MessageOk = false;
+                break;
+            }
+
+            if (file.Size > StaffAssistService.MaxFileBytes)
+            {
+                Message = $"{file.Name} is larger than 10 MB and was not attached.";
+                MessageOk = false;
+                continue;
+            }
+
+            using var stream = file.OpenReadStream(StaffAssistService.MaxFileBytes);
+            using var memory = new System.IO.MemoryStream();
+            await stream.CopyToAsync(memory);
+            Files.Add(new StaffFile(file.Name, file.ContentType ?? "", memory.ToArray()));
+        }
+    }
+
+    async Task Send()
+    {
+        Busy = true;
+        Message = "";
+        Suggestion = null;
+        StateHasChanged();
+
+        try
+        {
+            await _Staff.SendAsync(Actor, TaskId, Text, Files.ToList());
+            Text = "";
+            Files.Clear();
+        }
+        catch (Exception ex)
+        {
+            Message = ex.Message;
+            MessageOk = false;
+        }
+
+        await LoadAsync();
+        AiLog.Clear();
+        AiLogContinuation = null;
+        await LoadAiLog();
+        Busy = false;
+    }
+
+    async Task Suggest()
+    {
+        Busy = true;
+        Message = "";
+        StateHasChanged();
+        Suggestion = await _Staff.SuggestForCommentAsync(Actor, Thread.LastCustomerCommentId.Value);
+
+        if (Suggestion == null)
+        {
+            Message = "There is no suggestion for this comment.";
+            MessageOk = true;
+        }
+
+        Busy = false;
+    }
+
+    async Task<bool> SaveDraftCore()
+    {
+        var saved = await _Staff.SaveDraftAsync(Actor, Draft.DraftId, DraftSubject, DraftBody, DraftAsMe ? SendAs.Staff : SendAs.Ai, Draft.RowVer);
+        SetDraft(saved.State == DraftState.Draft ? saved : null);
+
+        if (saved.Conflict)
+        {
+            Message = "Someone else changed this draft. Here is the latest version.";
+            MessageOk = false;
+            return false;
+        }
+
+        return true;
+    }
+
+    async Task SaveDraft()
+    {
+        Busy = true;
+        Message = "";
+
+        if (await SaveDraftCore())
+        {
+            Message = "Draft saved.";
+            MessageOk = true;
+        }
+
+        Busy = false;
+    }
+
+    async Task Approve()
+    {
+        Busy = true;
+        Message = "";
+
+        // Save what is in the boxes, then approve exactly that version
+        if (await SaveDraftCore() && Draft != null)
+        {
+            var result = await _Staff.ApproveDraftAsync(Actor, Draft.DraftId, ResolveTicket, Draft.RowVer);
+
+            if (result.Ok)
+            {
+                Message = "The answer was added to the ticket and the email is on its way.";
+                MessageOk = true;
+                Draft = null;
+                await AnswerSent.InvokeAsync();
+            }
+            else
+            {
+                Message = result.Message;
+                MessageOk = false;
+                SetDraft(result.Latest != null && result.Latest.State == DraftState.Draft ? result.Latest : null);
+            }
+        }
+
+        await LoadAsync();
+        Busy = false;
+    }
+
+    async Task Discard()
+    {
+        Busy = true;
+        await _Staff.DiscardDraftAsync(Actor, Draft.DraftId, Draft.RowVer);
+        Message = "The draft was discarded. Nothing was sent.";
+        MessageOk = true;
+        await LoadAsync();
+        Busy = false;
+    }
+}

@@ -38,6 +38,8 @@ namespace AdefHelpDeskBase.Models
         public string dueDate { get; set; }
         public int? assignedRoleId { get; set; }
         public string assignedRoleName { get; set; }
+        /// <summary>Chatting, Solved, TimedOut or Escalated for a ticket that started with the AI; otherwise null.</summary>
+        public string aiState { get; set; }
         public string ticketPassword { get; set; }
         public int? requesterUserId { get; set; }
         public string requesterName { get; set; }

@@ -27,6 +27,11 @@ namespace AdefHelpDeskBase.Models
     {
         public string id { get; set; }
         public string userId { get; set; }
+        /// <summary>
+        /// Staff only: return the tickets of the roles the caller belongs to, plus unassigned
+        /// ones the AI is not still answering. False returns every ticket, as before.
+        /// </summary>
+        public bool myDepartments { get; set; }
         public string searchText { get; set; }
         public string status { get; set; }
         public string priority { get; set; }

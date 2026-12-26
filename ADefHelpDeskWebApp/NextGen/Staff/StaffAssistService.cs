@@ -36,7 +36,11 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
     public sealed record ApproveResult(bool Ok, bool Conflict, string? Message, DraftView? Latest);
     public sealed record StaffMessage(int DetailId, MessageAuthor Author, string AuthorName, string Html, DateTime Created);
     public sealed record StaffThreadView(int TaskId, string State, string? StaffSummary, string? RoutingReason, string AiName,
-        IReadOnlyList<StaffMessage> Messages, DraftView? Draft, IReadOnlyList<KbProposalView> Proposals);
+        IReadOnlyList<StaffMessage> Messages, DraftView? Draft, IReadOnlyList<KbProposalView> Proposals)
+    {
+        /// <summary>The customer's newest visible comment, for "Suggest a reply". Null when there is none.</summary>
+        public int? LastCustomerCommentId { get; init; }
+    }
 
     public interface IStaffAssistService
     {
@@ -136,8 +140,14 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
 
             var proposals = (await _kb.ListProposalsAsync(actor, KbProposalState.Pending, ct)).Where(x => x.TaskId == taskId).ToList();
 
+            int? lastCustomer = await (from side in context.AdefHelpDeskAiTicketDetail.AsNoTracking()
+                                       join detail in context.AdefHelpDeskTaskDetails.AsNoTracking() on side.DetailId equals detail.DetailId
+                                       where detail.TaskId == taskId && side.Thread == (byte)MessageThread.Customer && side.Author == (byte)MessageAuthor.Customer
+                                       orderby detail.DetailId descending
+                                       select (int?)detail.DetailId).FirstOrDefaultAsync(ct);
+
             return new StaffThreadView(taskId, ai.State, ai.StaffSummary, ai.RoutingReason, options.AiName, messages,
-                draft == null ? null : View(draft), proposals);
+                draft == null ? null : View(draft), proposals) { LastCustomerCommentId = lastCustomer };
         }
 
         // ---- Send -------------------------------------------------------------

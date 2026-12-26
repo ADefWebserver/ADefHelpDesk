@@ -1,0 +1,192 @@
+@page "/knowledgeproposals"
+@using ADefHelpDeskWebApp.NextGen
+@using ADefHelpDeskWebApp.NextGen.Knowledge
+@inject IKnowledgeStore _Kb
+@inject IActorResolver _ActorResolver
+
+<h3>Knowledgebase proposals</h3>
+
+@if (Actor == null || !Actor.IsStaff)
+{
+    @if (Loaded)
+    {
+        <p>Only staff can see proposals.</p>
+    }
+}
+else
+{
+    <p>Changes the AI proposed, from tickets staff answered and from the weekly insights. Nothing changes in the knowledgebase until someone applies a proposal.</p>
+
+    @if (Message != "")
+    {
+        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+    }
+
+    @if (Proposals.Count == 0)
+    {
+        <p>There are no proposals waiting. <a href="knowledgebase">Back to the knowledgebase</a></p>
+    }
+
+    @foreach (var proposal in Proposals)
+    {
+        <RadzenCard Style="margin-bottom: 20px">
+            <div style="display: flex; justify-content: space-between">
+                <div>
+                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@KindText(proposal.Kind)" />
+                    <b style="margin-left: 8px">@proposal.Title</b>
+                    <small style="margin-left: 8px">@proposal.Path &middot; @proposal.Audience &middot; @proposal.CreatedUtc.ToLocalTime().ToString("g")</small>
+                    @if (proposal.TaskId.HasValue)
+                    {
+                        <a href="@($"tickets/{proposal.TaskId}")" style="margin-left: 8px">Ticket #@proposal.TaskId</a>
+                    }
+                </div>
+            </div>
+            <p style="margin-top: 8px"><b>Why:</b> @proposal.Reason</p>
+
+            @if (proposal.BaseChanged)
+            {
+                <div class="alert alert-warning" role="alert">The page changed after this proposal was written. Applying it will mark it stale instead of changing the page.</div>
+            }
+
+            @if (EditingId == proposal.ProposalId)
+            {
+                <div class="row">
+                    @if (proposal.Kind == KbProposalKind.NewPage)
+                    {
+                        <div class="col-md-5">
+                            <RadzenLabel Text="Path" />
+                            <RadzenTextBox @bind-Value=@EditPath Style="width: 100%" />
+                        </div>
+                    }
+                    <div class="col-md-5">
+                        <RadzenLabel Text="Title" />
+                        <RadzenTextBox @bind-Value=@EditTitle Style="width: 100%" />
+                    </div>
+                    <div class="col-md-2">
+                        <RadzenLabel Text="Who may read it" />
+                        <RadzenDropDown @bind-Value=@EditAudience Data=@Audiences TValue="string" Style="width: 100%" />
+                    </div>
+                </div>
+                <RadzenTextArea @bind-Value=@EditMarkdown Rows="14" Style="width: 100%; font-family: monospace; margin-top: 10px" />
+            }
+            else if (proposal.Kind == KbProposalKind.EditPage)
+            {
+                <div class="row">
+                    <div class="col-md-6">
+                        <b>Before</b>
+                        <div class="kb-page" style="border: 1px solid #ddd; padding: 10px; background: #fafafa">@((MarkupString)MarkdownRenderer.ToHtml(proposal.CurrentMarkdown ?? ""))</div>
+                    </div>
+                    <div class="col-md-6">
+                        <b>After</b>
+                        <div class="kb-page" style="border: 1px solid #b6d7a8; padding: 10px">@((MarkupString)MarkdownRenderer.ToHtml(proposal.Markdown))</div>
+                    </div>
+                </div>
+            }
+            else
+            {
+                <div class="kb-page" style="border: 1px solid #b6d7a8; padding: 10px">@((MarkupString)MarkdownRenderer.ToHtml(proposal.Markdown))</div>
+            }
+
+            @if (CanApprove)
+            {
+                <div style="margin-top: 12px">
+                    <RadzenButton Text="@(proposal.Kind == KbProposalKind.ProcessNote ? "Mark as read" : "Apply")" Icon="done" ButtonStyle="ButtonStyle.Success" Click="@(() => Apply(proposal))" Disabled="@Busy" />
+                    @if (proposal.Kind != KbProposalKind.ProcessNote)
+                    {
+                        @if (EditingId == proposal.ProposalId)
+                        {
+                            <RadzenButton Text="Cancel edit" ButtonStyle="ButtonStyle.Light" Click="@(() => EditingId = 0)" Style="margin-left: 8px" />
+                        }
+                        else
+                        {
+                            <RadzenButton Text="Edit first" Icon="edit" ButtonStyle="ButtonStyle.Light" Click="@(() => StartEdit(proposal))" Style="margin-left: 8px" />
+                        }
+                    }
+                    <RadzenButton Text="Reject" Icon="close" ButtonStyle="ButtonStyle.Danger" Click="@(() => Reject(proposal))" Disabled="@Busy" Style="margin-left: 8px" />
+                </div>
+            }
+            else
+            {
+                <p><small>Only Super Administrators and members of a role that may approve knowledgebase pages can apply or reject.</small></p>
+            }
+        </RadzenCard>
+    }
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    HelpDeskActor Actor;
+    bool Loaded = false;
+    bool CanApprove = false;
+    bool Busy = false;
+    string Message = "";
+    bool MessageOk = true;
+    IReadOnlyList<KbProposalView> Proposals = new List<KbProposalView>();
+    List<string> Audiences = new() { KbAudience.Internal, KbAudience.Customer };
+
+    int EditingId = 0;
+    string EditPath = "";
+    string EditTitle = "";
+    string EditAudience = KbAudience.Customer;
+    string EditMarkdown = "";
+
+    string KindText(string kind) => kind switch
+    {
+        KbProposalKind.EditPage => "Change a page",
+        KbProposalKind.ProcessNote => "Process note",
+        _ => "New page",
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        Loaded = true;
+
+        if (Actor != null && Actor.IsStaff)
+        {
+            CanApprove = await _Kb.CanApproveAsync(Actor);
+            await LoadAsync();
+        }
+    }
+
+    async Task LoadAsync()
+    {
+        Proposals = await _Kb.ListProposalsAsync(Actor, KbProposalState.Pending);
+    }
+
+    void StartEdit(KbProposalView proposal)
+    {
+        EditingId = proposal.ProposalId;
+        EditPath = proposal.Path;
+        EditTitle = proposal.Title;
+        EditAudience = proposal.Audience;
+        EditMarkdown = proposal.Markdown;
+    }
+
+    async Task Apply(KbProposalView proposal)
+    {
+        Busy = true;
+        KbEdit edited = EditingId == proposal.ProposalId
+            ? new KbEdit(proposal.PageId, EditPath, EditTitle, null, null, EditAudience, null, null, EditMarkdown)
+            : null;
+
+        var result = await _Kb.ApplyAsync(Actor, proposal.ProposalId, edited);
+        Message = result.Ok ? (proposal.Kind == KbProposalKind.ProcessNote ? "Marked as read." : "Applied. The page is in the knowledgebase now.") : result.Message;
+        MessageOk = result.Ok;
+        EditingId = 0;
+        await LoadAsync();
+        Busy = false;
+    }
+
+    async Task Reject(KbProposalView proposal)
+    {
+        Busy = true;
+        await _Kb.RejectAsync(Actor, proposal.ProposalId);
+        Message = "Rejected. Nothing was changed.";
+        MessageOk = true;
+        await LoadAsync();
+        Busy = false;
+    }
+}
