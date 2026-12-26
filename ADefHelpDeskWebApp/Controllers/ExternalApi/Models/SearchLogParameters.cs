@@ -28,10 +28,21 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
     public class SearchLogParameters
     {
         /// <summary>
-        /// Example: (LogMessage == null ? "" : LogMessage).ToLower().Contains("Test".ToLower())
+        /// Plain text to find in the log message. (Before version 6 this was a LINQ expression.)
         /// </summary>
         public string searchString { get; set; }
         public int rowsPerPage { get; set; }
+        /// <summary>
+        /// Zero based. Honoured up to row 5,000; use continuation beyond that.
+        /// </summary>
         public int pageNumber { get; set; }
+        /// <summary>Optional. Only rows at or after this UTC time.</summary>
+        public DateTime? fromUtc { get; set; }
+        /// <summary>Optional. Only rows at or before this UTC time.</summary>
+        public DateTime? toUtc { get; set; }
+        /// <summary>Optional. Only rows of this log type.</summary>
+        public string logType { get; set; }
+        /// <summary>Optional. The continuation returned by the previous call.</summary>
+        public string continuation { get; set; }
     }
 }

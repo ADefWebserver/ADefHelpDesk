@@ -23,11 +23,9 @@ namespace AdefHelpDeskBase.Models.DataContext
         public virtual DbSet<AdefHelpDeskAttachments> AdefHelpDeskAttachments { get; set; }
         public virtual DbSet<AdefHelpDeskCategories> AdefHelpDeskCategories { get; set; }
         public virtual DbSet<AdefHelpDeskLastSearch> AdefHelpDeskLastSearch { get; set; }
-        public virtual DbSet<AdefHelpDeskLog> AdefHelpDeskLog { get; set; }
         public virtual DbSet<AdefHelpDeskRiausers> AdefHelpDeskRiausers { get; set; }
         public virtual DbSet<AdefHelpDeskRoles> AdefHelpDeskRoles { get; set; }
         public virtual DbSet<AdefHelpDeskSettings> AdefHelpDeskSettings { get; set; }
-        public virtual DbSet<AdefHelpDeskSystemLog> AdefHelpDeskSystemLog { get; set; }
         public virtual DbSet<AdefHelpDeskTaskAssociations> AdefHelpDeskTaskAssociations { get; set; }
         public virtual DbSet<AdefHelpDeskTaskCategories> AdefHelpDeskTaskCategories { get; set; }
         public virtual DbSet<AdefHelpDeskTaskDetails> AdefHelpDeskTaskDetails { get; set; }
@@ -163,33 +161,6 @@ namespace AdefHelpDeskBase.Models.DataContext
                 entity.Property(e => e.UserId).HasColumnName("UserID");
             });
 
-            modelBuilder.Entity<AdefHelpDeskLog>(entity =>
-            {
-                entity.HasKey(e => e.LogId);
-
-                entity.ToTable("ADefHelpDesk_Log");
-
-                entity.HasIndex(e => e.TaskId, "IX_ADefHelpDesk_Log");
-
-                entity.Property(e => e.LogId).HasColumnName("LogID");
-
-                entity.Property(e => e.DateCreated).HasColumnType("datetime");
-
-                entity.Property(e => e.LogDescription)
-                    .IsRequired()
-                    .HasMaxLength(500);
-
-                entity.Property(e => e.TaskId).HasColumnName("TaskID");
-
-                entity.Property(e => e.UserId).HasColumnName("UserID");
-
-                entity.HasOne(d => d.Task)
-                    .WithMany(p => p.AdefHelpDeskLog)
-                    .HasForeignKey(d => d.TaskId)
-                    .OnDelete(DeleteBehavior.ClientSetNull)
-                    .HasConstraintName("FK_ADefHelpDesk_Log_ADefHelpDesk_Tasks");
-            });
-
             modelBuilder.Entity<AdefHelpDeskRiausers>(entity =>
             {
                 entity.HasKey(e => e.UserId);
@@ -247,29 +218,6 @@ namespace AdefHelpDeskBase.Models.DataContext
                 entity.Property(e => e.SettingValue)
                     .IsRequired()
                     .HasMaxLength(250);
-            });
-
-            modelBuilder.Entity<AdefHelpDeskSystemLog>(entity =>
-            {
-                entity.HasKey(e => e.LogId);
-
-                entity.ToTable("ADefHelpDesk_SystemLog");
-
-                entity.HasIndex(e => e.LogType, "IX_ADefHelpDesk_SystemLog");
-
-                entity.Property(e => e.LogId).HasColumnName("LogID");
-
-                entity.Property(e => e.CreatedDate).HasColumnType("datetime");
-
-                entity.Property(e => e.LogMessage)
-                    .IsRequired()
-                    .HasMaxLength(4000);
-
-                entity.Property(e => e.LogType)
-                    .IsRequired()
-                    .HasMaxLength(50);
-
-                entity.Property(e => e.UserName).HasMaxLength(350);
             });
 
             modelBuilder.Entity<AdefHelpDeskTaskAssociations>(entity =>

@@ -42,6 +42,7 @@ using AdefHelpDeskBase.Models.DataContext;
 using Microsoft.EntityFrameworkCore;
 using ADefHelpDeskWebApp.Controllers;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 using ADefHelpDeskWebApp.Controllers.ExternalApi.Classes;
 using Microsoft.Extensions.Caching.Memory;
 using ADefHelpDeskWebApp.Models;
@@ -1169,16 +1170,22 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
         // JwtBearerDefaults means this method will only work if a Jwt is being passed
         [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
         [HttpPost("SystemLogs")]
-        public SystemLogSearchResult SystemLogs([FromForm] SearchLogParameters objSearchLogParameters)
+        public async Task<SystemLogSearchResult> SystemLogs([FromForm] SearchLogParameters objSearchLogParameters)
         {
             _authenticationService.APISecurityCheck(this.User.Claims, "SystemLogs");
 
-            Models.SearchParameters SearchParameters = new Models.SearchParameters();
-            SearchParameters.searchString = objSearchLogParameters.searchString;
-            SearchParameters.pageNumber = objSearchLogParameters.pageNumber;
-            SearchParameters.rowsPerPage = objSearchLogParameters.rowsPerPage;
+            var logStore = HttpContext.RequestServices.GetRequiredService<ADefHelpDeskWebApp.Logging.ILogStore>();
 
-            return SystemLogController.SystemLogsMethod(SearchParameters, GetConnectionString());
+            var query = new ADefHelpDeskWebApp.Logging.SystemLogQuery(
+                objSearchLogParameters.fromUtc,
+                objSearchLogParameters.toUtc,
+                objSearchLogParameters.logType,
+                objSearchLogParameters.searchString,
+                Math.Clamp(objSearchLogParameters.rowsPerPage, 1, 1000));
+
+            return await SystemLogController.SystemLogsMethodAsync(
+                logStore, query, objSearchLogParameters.continuation,
+                Math.Max(objSearchLogParameters.pageNumber, 0), HttpContext.RequestAborted);
         }
         #endregion
 

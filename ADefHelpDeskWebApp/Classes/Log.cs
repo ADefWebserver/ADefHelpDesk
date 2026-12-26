@@ -1,4 +1,4 @@
-﻿//
+//
 // ADefHelpDesk.com
 // Copyright (c) 2024
 // by Michael Washington
@@ -8,25 +8,26 @@
 // the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and 
 // to permit persons to whom the Software is furnished to do so, subject to the following conditions:
 //
-// The above copyright notice and this permission notice shall be included in all copies or substantial portions 
-// of the Software.
+// The above copyright notice and this permission notice shall be included in all copies or substantial portions of 
+// the Software.
 //
-// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED 
-// TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL 
-// THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF 
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO 
+// THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE 
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF 
 // CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER 
 // DEALINGS IN THE SOFTWARE.
 //
 //
-using AdefHelpDeskBase.Models;
-using AdefHelpDeskBase.Models.DataContext;
-using Microsoft.EntityFrameworkCore;
+using ADefHelpDeskWebApp.Logging;
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace ADefHelpDeskWebApp.Classes
 {
+    /// <summary>
+    /// The two log writers every caller uses. They keep their old signatures, but
+    /// now only add the row to a queue and return: logs live in Azure Table Storage,
+    /// and writing one never fails the user's action. DefaultConnection is ignored.
+    /// </summary>
     class Log
     {
         public Log() { }
@@ -34,40 +35,14 @@ namespace ADefHelpDeskWebApp.Classes
         #region InsertLog
         public static void InsertLog(string DefaultConnection, int TaskID, int UserID, string LogDescription)
         {
-            var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-            optionsBuilder.UseSqlServer(DefaultConnection);
-
-            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-            {
-                AdefHelpDeskLog objAdefHelpDeskLog = new AdefHelpDeskLog();
-                objAdefHelpDeskLog.DateCreated = DateTime.Now;
-                objAdefHelpDeskLog.LogDescription = Extensions.Left(LogDescription, 499);
-                objAdefHelpDeskLog.TaskId = TaskID;
-                objAdefHelpDeskLog.UserId = UserID;
-
-                context.AdefHelpDeskLog.Add(objAdefHelpDeskLog);
-                context.SaveChanges();
-            }
+            LogQueue.Enqueue(new TicketLogEntry(TaskID, UserID, "", Extensions.Left(LogDescription ?? "", 4000), DateTime.UtcNow));
         }
         #endregion
 
         #region InsertSystemLog
         public static void InsertSystemLog(string DefaultConnection, string LogType, string UserName, string LogMessage)
         {
-            var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-            optionsBuilder.UseSqlServer(DefaultConnection);
-
-            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-            {
-                AdefHelpDeskSystemLog objAdefHelpDeskSystemLog = new AdefHelpDeskSystemLog();
-                objAdefHelpDeskSystemLog.CreatedDate = DateTime.Now;
-                objAdefHelpDeskSystemLog.LogMessage = Extensions.Left(LogMessage, 4000);
-                objAdefHelpDeskSystemLog.LogType = LogType;
-                objAdefHelpDeskSystemLog.UserName = UserName;
-
-                context.AdefHelpDeskSystemLog.Add(objAdefHelpDeskSystemLog);
-                context.SaveChanges();
-            }
+            LogQueue.Enqueue(new SystemLogEntry(LogType ?? "", UserName ?? "", Extensions.Left(LogMessage ?? "", 4000), DateTime.UtcNow));
         }
         #endregion
     }

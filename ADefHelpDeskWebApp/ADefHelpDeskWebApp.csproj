@@ -7,6 +7,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<PackageReference Include="Azure.Data.Tables" Version="12.13.0" />
 		<PackageReference Include="Excubo.Blazor.TreeViews" Version="4.0.47" />
 		<PackageReference Include="HtmlSanitizer" Version="11.0.103" />
 		<PackageReference Include="MailKit" Version="4.16.0" />
@@ -28,8 +29,6 @@
 		<PackageReference Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
 		<PackageReference Include="Blazored.TextEditor" Version="1.1.0" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-		<PackageReference Include="NuGet.Packaging" Version="7.3.1" />
-		<PackageReference Include="NuGet.Protocol" Version="7.3.1" />
 		<PackageReference Include="Radzen.Blazor" Version="10.3.2" />
 		<PackageReference Include="Microsoft.Data.SqlClient" Version="7.1.2" />
 		<PackageReference Include="Tewr.Blazor.FileReader" Version="3.4.0.24340" />
@@ -48,38 +47,9 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<None Update="SQLScripts\01.00.00.sql">
+		<!-- Every script in the folder is copied. A new version needs no entry here. -->
+		<None Update="SQLScripts\*.*">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\02.10.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\03.10.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\03.20.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\03.30.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\04.00.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\04.10.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\04.20.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\04.25.00.Sql">
-		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\04.30.00.Sql">
-			<CopyToOutputDirectory>Always</CopyToOutputDirectory>
-		</None>
-		<None Update="SQLScripts\05.00.00.Sql">
-		  <CopyToOutputDirectory>Always</CopyToOutputDirectory>
 		</None>
 		<None Update="SystemFiles\Email-Admin-NewTask.txt">
 			<CopyToOutputDirectory>Always</CopyToOutputDirectory>

@@ -1,4 +1,4 @@
-﻿{
+{
    "CodeGenerationMode": 2,
    "ContextClassName": "ADefHelpDeskContext",
    "ContextNamespace": null,
@@ -34,10 +34,6 @@
          "ObjectType": 0
       },
       {
-         "Name": "[dbo].[ADefHelpDesk_Log]",
-         "ObjectType": 0
-      },
-      {
          "Name": "[dbo].[ADefHelpDesk_RIAUsers]",
          "ObjectType": 0
       },
@@ -47,10 +43,6 @@
       },
       {
          "Name": "[dbo].[ADefHelpDesk_Settings]",
-         "ObjectType": 0
-      },
-      {
-         "Name": "[dbo].[ADefHelpDesk_SystemLog]",
          "ObjectType": 0
       },
       {

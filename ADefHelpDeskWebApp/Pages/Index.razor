@@ -51,7 +51,8 @@ else
     string ErrorMessage = "";
 
     // ********************************
-    string CurrentVersion = "05.00.00";
+    // The version this code needs is kept in one place: UpgradeGate.CodeVersion
+    string CurrentVersion = ADefHelpDeskWebApp.Upgrade.UpgradeGate.CodeVersion;
     // ********************************
 
     protected override async Task OnInitializedAsync()

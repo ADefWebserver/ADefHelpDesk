@@ -35,12 +35,13 @@
     "BlazorSKU": {
       "type": "string",
       "allowedValues": [
-        "Free",
-        "Shared",
         "Basic",
         "Standard"
       ],
-      "defaultValue": "Standard"
+      "defaultValue": "Standard",
+      "metadata": {
+        "description": "The App Service plan. Free and Shared are not offered: an idle site stops there, and the help desk has background work (email, logs)."
+      }
     },
     "BlazorWorkerSize": {
       "type": "string",
@@ -58,13 +59,21 @@
       "metadata": {
         "description": "Location for all resources."
       }
+    },
+    "branch": {
+      "type": "string",
+      "defaultValue": "main",
+      "metadata": {
+        "description": "The source control branch to deploy."
+      }
     }
   },
   "variables": {
     "hostingPlanName": "[concat('ADefHelpDesk-hostingplan-', uniqueString(resourceGroup().id))]",
     "databaseEdition": "Standard",
     "databaseCollation": "SQL_Latin1_General_CP1_CI_AS",
-    "databaseServiceObjectiveName": "Standard"
+    "databaseServiceObjectiveName": "Standard",
+    "storageAccountName": "[concat('adhd', uniqueString(resourceGroup().id))]"
   },
   "resources": [
     {
@@ -128,6 +137,24 @@
       ]
     },
     {
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-01-01",
+      "name": "[variables('storageAccountName')]",
+      "location": "[parameters('location')]",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "kind": "StorageV2",
+      "tags": {
+        "displayName": "LogStorage"
+      },
+      "properties": {
+        "minimumTlsVersion": "TLS1_2",
+        "allowBlobPublicAccess": false,
+        "supportsHttpsTrafficOnly": true
+      }
+    },
+    {
       "name": "[variables('hostingPlanName')]",
       "type": "Microsoft.Web/serverfarms",
       "location": "[resourceGroup().location]",
@@ -149,7 +176,8 @@
       "type": "Microsoft.Web/sites",
       "location": "[parameters('location')]",
       "dependsOn": [
-        "[variables('hostingPlanName')]"
+        "[variables('hostingPlanName')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
       ],
       "tags": {
         "[concat('hidden-related:', resourceId('Microsoft.Web/serverfarms', variables('hostingPlanName')))]": "empty",
@@ -160,7 +188,8 @@
         "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('hostingPlanName'))]",
         "siteConfig": {
           "webSocketsEnabled": true,
-          "netFrameworkVersion": "v11.0"
+          "netFrameworkVersion": "v11.0",
+          "alwaysOn": true
         }
       },
       "resources": [
@@ -175,7 +204,7 @@
           ],
           "properties": {
             "RepoUrl": "https://github.com/ADefWebserver/ADefHelpDesk.git",
-            "branch": "main",
+            "branch": "[parameters('branch')]",
             "IsManualIntegration": true
           }
         },
@@ -184,12 +213,17 @@
           "type": "config",
           "name": "connectionstrings",
           "dependsOn": [
-            "[resourceId('Microsoft.Web/sites', parameters('BlazorWebsiteName'))]"
+            "[resourceId('Microsoft.Web/sites', parameters('BlazorWebsiteName'))]",
+            "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
           ],
           "properties": {
             "DefaultConnection": {
               "value": "[concat('Data Source=tcp:', reference(concat('Microsoft.Sql/servers/', parameters('sqlServerName'))).fullyQualifiedDomainName, ',1433;Initial Catalog=', parameters('databaseName'), ';User Id=', parameters('sqlAdministratorLogin'), '@', reference(concat('Microsoft.Sql/servers/', parameters('sqlServerName'))).fullyQualifiedDomainName, ';Password=', parameters('sqlAdministratorLoginPassword'), ';')]",
               "type": "SQLAzure"
+            },
+            "LogTables": {
+              "value": "[concat('DefaultEndpointsProtocol=https;AccountName=', variables('storageAccountName'), ';AccountKey=', listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName')), '2023-01-01').keys[0].value, ';EndpointSuffix=', environment().suffixes.storage)]",
+              "type": "Custom"
             }
           }
         }

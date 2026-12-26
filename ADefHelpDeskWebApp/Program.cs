@@ -1,4 +1,4 @@
-using ADefHelpDeskApp;
+﻿using ADefHelpDeskApp;
 using ADefHelpDeskWebApp.Classes;
 using ADefHelpDeskWebApp.Controllers;
 using ADefHelpDeskWebApp.Controllers.InternalApi;
@@ -177,6 +177,16 @@ namespace ADefHelpDeskWebApp
                 options.AddDocumentTransformer<HideAccountEndpointsDocumentTransformer>();
             });
 
+            // Logs live in Azure Table Storage. Writes are queued and never fail a request.
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.Logging.ILogStorageSettings, ADefHelpDeskWebApp.Logging.LogStorageSettings>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.Logging.ILogStore, ADefHelpDeskWebApp.Logging.TableLogStore>();
+            builder.Services.AddHostedService<ADefHelpDeskWebApp.Logging.LogQueueWorker>();
+
+            // Install and upgrade
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.Upgrade.UpgradeGate>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.Upgrade.LogMigrator>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.Upgrade.UpgradeRunner>();
+
             // Add Caching support
             builder.Services.AddMemoryCache();
 
@@ -215,6 +225,9 @@ namespace ADefHelpDeskWebApp
 
             var app = builder.Build();
 
+            // For the static methods that cannot take a service
+            ADefHelpDeskWebApp.Logging.LogStores.Current = app.Services.GetRequiredService<ADefHelpDeskWebApp.Logging.ILogStore>();
+
             // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())
             {
@@ -232,6 +245,24 @@ namespace ADefHelpDeskWebApp
                     return next();
                 });
             }
+
+            // While an upgrade is pending the database does not match this code:
+            // APIs answer 503 until the wizard has finished.
+            app.Use(async (context, next) =>
+            {
+                var path = context.Request.Path;
+
+                if ((path.StartsWithSegments("/api") || path.StartsWithSegments("/mcp") || path.StartsWithSegments("/screen-help"))
+                    && !context.RequestServices.GetRequiredService<ADefHelpDeskWebApp.Upgrade.UpgradeGate>().IsReady)
+                {
+                    context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                    context.Response.Headers.RetryAfter = "120";
+                    await context.Response.WriteAsync("Upgrade in progress. Please try again in a few minutes.");
+                    return;
+                }
+
+                await next();
+            });
 
             app.UseRouting();
             app.UseHttpsRedirection();

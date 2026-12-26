@@ -1,6 +1,7 @@
 using AdefHelpDeskBase.Models.DataContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Testcontainers.Azurite;
 using Testcontainers.MsSql;
 
 namespace ADefHelpDeskWebApp.Tests;
@@ -14,9 +15,21 @@ public sealed class SqlServerFixture : IAsyncLifetime
 
     public string MasterConnection => _container.GetConnectionString();
 
-    public Task InitializeAsync() => _container.StartAsync();
+    private readonly AzuriteContainer _azurite = new AzuriteBuilder()
+        .WithImage("mcr.microsoft.com/azure-storage/azurite:latest")
+        .WithCommand("--skipApiVersionCheck")
+        .Build();
 
-    public Task DisposeAsync() => _container.DisposeAsync().AsTask();
+    /// <summary>Connection string of the Azurite storage emulator.</summary>
+    public string StorageConnection => _azurite.GetConnectionString();
+
+    public Task InitializeAsync() => Task.WhenAll(_container.StartAsync(), _azurite.StartAsync());
+
+    public async Task DisposeAsync()
+    {
+        await _container.DisposeAsync();
+        await _azurite.DisposeAsync();
+    }
 
     /// <summary>Creates a new empty database and returns its connection string.</summary>
     public async Task<string> CreateEmptyDatabaseAsync()
@@ -67,7 +80,7 @@ public sealed class SqlCollection : ICollectionFixture<SqlServerFixture> { }
 public static class TestPaths
 {
     /// <summary>The newest version the scripts produce. Change when a script is added.</summary>
-    public const string CurrentVersion = "05.00.00";
+    public const string CurrentVersion = "06.00.00";
 
     /// <summary>The web project's content folder as copied to the test output.</summary>
     public static string ContentRoot => AppContext.BaseDirectory;

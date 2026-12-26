@@ -19,82 +19,74 @@
 //
 //
 
+using ADefHelpDeskWebApp.Classes;
+using ADefHelpDeskWebApp.Logging;
+using AdefHelpDeskBase.Models;
+using Microsoft.Extensions.Configuration;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Security.Claims;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using AdefHelpDeskBase.Models;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Hosting;
-using System.Security.Cryptography;
-using System.Text;
-using ADefHelpDeskWebApp.Classes;
-using System.IO;
-using Microsoft.Extensions.Configuration;
-using AdefHelpDeskBase.Models.DataContext;
-using Microsoft.AspNetCore.Http;
 
 namespace ADefHelpDeskWebApp.Controllers
 {
     public class LogController
     {
         private IConfiguration _config { get; set; }
+        private readonly ILogStore _logStore;
 
-        public LogController(IConfiguration config)
+        public LogController(IConfiguration config, ILogStore logStore)
         {
             _config = config;
+            _logStore = logStore;
         }
 
-        #region public LogSearchResult Logs(SearchParameters searchData)
-        public LogSearchResult Logs(SearchParameters searchData)
+        #region public async Task<LogSearchResult> LogsAsync(int taskId, int pageSize, string continuation)
+        /// <summary>
+        /// A ticket's log, newest first. Pass the returned continuation to get the next rows.
+        /// </summary>
+        public async Task<LogSearchResult> LogsAsync(int taskId, int pageSize, string continuation)
         {
             LogSearchResult objLogSearchResult = new LogSearchResult();
             objLogSearchResult.LogList = new List<DTOLog>();
+            objLogSearchResult.totalRows = -1; // Not known: Table Storage does not count
+            objLogSearchResult.errorMessage = string.Empty;
 
-            // Must be a Super Administrator to call this Method
-
-            var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-            optionsBuilder.UseSqlServer(GetConnectionString());
-
-            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
+            try
             {
-                int intTaskId = Convert.ToInt32(searchData.searchString);
+                var page = await _logStore.ReadTicketAsync(taskId, pageSize, continuation);
+                var names = new Dictionary<int, string>();
 
-                var QueryResult = (from Log in context.AdefHelpDeskLog
-                                   where Log.TaskId == intTaskId
-                                   select Log).OrderByDescending(l => l.LogId)
-                                   .Skip(searchData.rowsPerPage * (searchData.pageNumber))
-                                   .Take(searchData.rowsPerPage).ToList();
-
-                List<DTOLog> colDTOLog = new List<DTOLog>();
-
-                foreach (var item in QueryResult)
+                foreach (var item in page.Rows)
                 {
-                    // Get user
-                    DTOUser objDTOUSer = UtilitySecurity.UserFromUserId(item.UserId, GetConnectionString());
+                    string userName = item.UserName;
 
-                    // Create Log
-                    DTOLog objDTOLog = new DTOLog();
+                    if (string.IsNullOrEmpty(userName))
+                    {
+                        if (!names.TryGetValue(item.UserId, out userName))
+                        {
+                            DTOUser objDTOUser = (item.UserId > 0) ? UtilitySecurity.UserFromUserId(item.UserId, GetConnectionString()) : null;
+                            userName = objDTOUser?.userName ?? "[Unauthenticated]";
+                            names[item.UserId] = userName;
+                        }
+                    }
 
-                    objDTOLog.LogID = item.LogId;
-                    objDTOLog.TaskID = item.TaskId;
-                    objDTOLog.LogDescription = item.LogDescription;
-                    objDTOLog.UserName = (objDTOUSer != null) ? objDTOUSer.userName : "[Unauthenticated]";
-                    objDTOLog.DateCreated = item.DateCreated.ToShortDateString() + ' ' + item.DateCreated.ToShortTimeString();
+                    DateTime local = item.CreatedUtc.ToLocalTime();
 
-                    colDTOLog.Add(objDTOLog);
+                    objLogSearchResult.LogList.Add(new DTOLog
+                    {
+                        LogID = item.LegacyLogId,
+                        TaskID = item.TaskId,
+                        LogDescription = item.Description,
+                        UserName = userName,
+                        DateCreated = local.ToShortDateString() + ' ' + local.ToShortTimeString()
+                    });
                 }
 
-                objLogSearchResult.LogList = colDTOLog;
-                objLogSearchResult.totalRows = context.AdefHelpDeskLog.Where(x => x.TaskId == intTaskId).Count();
-                objLogSearchResult.errorMessage = string.Empty;
+                objLogSearchResult.continuation = page.Continuation;
+            }
+            catch (Exception ex)
+            {
+                objLogSearchResult.errorMessage = "The log could not be read: " + ex.GetBaseException().Message;
             }
 
             return objLogSearchResult;

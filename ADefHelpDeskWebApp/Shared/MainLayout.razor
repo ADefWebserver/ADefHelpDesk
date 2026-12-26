@@ -13,6 +13,7 @@
 @inject InstallUpdateState _InstallUpdateState
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
+@inject ADefHelpDeskWebApp.Upgrade.UpgradeGate UpgradeGate
 <RadzenDialog />
 <RadzenNotification />
 <RadzenTooltip />
@@ -28,7 +29,19 @@
     <ChildContent>
         <RadzenContentContainer Name="main">
             <div style="width:100%" class="my-5">
-                @Body
+                @if (UpgradeGate.IsReady || IsHomePage)
+                {
+                    @Body
+                }
+                else
+                {
+                    @* Until the database matches this version, only the wizard (on the home page) and sign-in work *@
+                    <div class="alert alert-warning" role="alert" style="margin: 20px">
+                        <h4>Upgrade in progress</h4>
+                        <p>This help desk is being upgraded. Please try again in a few minutes.</p>
+                        <a class="btn btn-primary" href="">Go to the home page</a>
+                    </div>
+                }
             </div>
         </RadzenContentContainer>
     </ChildContent>
@@ -41,4 +54,14 @@
 @code {
     RadzenBody body0;
     bool bodyExpanded = true;
+
+    // The home page hosts the install and upgrade wizard (see Index.razor)
+    bool IsHomePage
+    {
+        get
+        {
+            string path = NavigationManager.ToBaseRelativePath(NavigationManager.Uri).Split('?', '#')[0].Trim('/');
+            return path == "" || path.Equals("index", StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }

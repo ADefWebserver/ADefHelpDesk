@@ -1,20 +1,17 @@
-﻿@page "/systemlogs"
+@page "/systemlogs"
 @inherits OwningComponentBase
 @using Radzen
 @using Radzen.Blazor
 @using ADefHelpDeskWebApp.Models
 @using ADefHelpDeskWebApp.Classes
+@using ADefHelpDeskWebApp.Logging
 @using AdefHelpDeskBase.Models
-@using AdefHelpDeskBase.Models.DataContext
 @using ADefHelpDeskWebApp.Controllers
-@using ADefHelpDeskWebApp.Controllers.InternalApi
 @using System
 @using System.Collections.Generic
 @using System.Linq
-@using Microsoft.EntityFrameworkCore
-@using System.Linq.Dynamic.Core
 @inject IConfiguration _configuration
-@inject ADefHelpDeskContext context
+@inject SystemLogController _SystemLogController
 
 <h3>System Logs</h3>
 
@@ -24,13 +21,32 @@
     {
         <h4 style="color:red">@Message</h4>
     }
-    <RadzenDataGrid Data="@colSystemLogs" TItem="DTOSystemLog"
-                    AllowPaging="true" AllowSorting="true" AllowFiltering="true"
-                    FilterMode="FilterMode.Simple" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
-                    LogicalFilterOperator="LogicalFilterOperator.Or">
+    <div class="row" style="margin-bottom: 10px">
+        <div class="col-md-2">
+            <RadzenLabel Text="From" Component="LogFrom" />
+            <RadzenDatePicker @bind-Value=@From Name="LogFrom" TValue="DateTime?" DateFormat="d" AllowClear="true" Style="width: 100%" />
+        </div>
+        <div class="col-md-2">
+            <RadzenLabel Text="To" Component="LogTo" />
+            <RadzenDatePicker @bind-Value=@To Name="LogTo" TValue="DateTime?" DateFormat="d" AllowClear="true" Style="width: 100%" />
+        </div>
+        <div class="col-md-3">
+            <RadzenLabel Text="Log type" Component="LogType" />
+            <RadzenDropDown @bind-Value=@LogType Name="LogType" Data=@LogTypes TValue="string" AllowClear="true" Placeholder="All types" Style="width: 100%" />
+        </div>
+        <div class="col-md-3">
+            <RadzenLabel Text="Text in the message" Component="LogText" />
+            <RadzenTextBox @bind-Value=@Contains Name="LogText" Style="width: 100%" />
+        </div>
+        <div class="col-md-2" style="padding-top: 24px">
+            <RadzenButton Text="Search" Icon="search" Click="@Search" Disabled="@Busy" />
+        </div>
+    </div>
+    <RadzenDataGrid Data="@colSystemLogs" TItem="DTOSystemLog" AllowPaging="false" AllowSorting="false">
         <Columns>
-            <RadzenDataGridColumn TItem="DTOSystemLog" Property="LogType" Title="log Type" Width="200px" />
-            <RadzenDataGridColumn TItem="DTOSystemLog" Property="CreatedDate" Title="Log Date" Width="175px" SortOrder="Radzen.SortOrder.Descending" />
+            <RadzenDataGridColumn TItem="DTOSystemLog" Property="LogType" Title="Log Type" Width="200px" />
+            <RadzenDataGridColumn TItem="DTOSystemLog" Property="CreatedDate" Title="Log Date" Width="175px" />
+            <RadzenDataGridColumn TItem="DTOSystemLog" Property="UserName" Title="User" Width="150px" />
             <RadzenDataGridColumn TItem="DTOSystemLog" Property="LogMessage" Title="Log Text">
                 <Template Context="SystemLog">
                     <p style="white-space:pre-wrap">@SystemLog.LogMessage</p>
@@ -38,6 +54,20 @@
             </RadzenDataGridColumn>
         </Columns>
     </RadzenDataGrid>
+    <div style="margin-top: 10px">
+        @if (Busy)
+        {
+            <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+        }
+        else if (Continuation != null)
+        {
+            <RadzenButton Text="Load more" Icon="expand_more" ButtonStyle="ButtonStyle.Light" Click="@LoadMore" />
+        }
+        else if (colSystemLogs.Count == 0)
+        {
+            <p>No log rows found.</p>
+        }
+    </div>
 }
 @code {
     [CascadingParameter]
@@ -46,10 +76,26 @@
     string strDefaultConnection;
     System.Security.Claims.ClaimsPrincipal CurrentUser;
 
-    IEnumerable<DTOSystemLog> colSystemLogs = new List<DTOSystemLog>();
+    List<DTOSystemLog> colSystemLogs = new List<DTOSystemLog>();
 
     public bool IsSuperAdmin = false;
     public string Message = "";
+    bool Busy = false;
+
+    DateTime? From = null;
+    DateTime? To = null;
+    string LogType = null;
+    string Contains = "";
+    string Continuation = null;
+
+    // The types the application writes
+    List<string> LogTypes = new List<string>
+    {
+        Constants.EmailError, Constants.EmailSent, Constants.TaskDetailDeletion, Constants.FileDeletion,
+        Constants.FileWriteError, Constants.FileReadError, Constants.FileDeleteError,
+        Constants.TaskCreationError, Constants.TaskReadError, Constants.TaskUpdateError, Constants.TaskDeleteError,
+        Constants.WebAPIAccountCreated, Constants.WebAPIAccountUpdated, Constants.WebAPIAccountDeleted
+    };
 
     protected override async Task OnInitializedAsync()
     {
@@ -61,12 +107,39 @@
         DTOUser objDTOUser = UtilitySecurity.UserFromUserName(CurrentUser.Identity.Name, strDefaultConnection);
         IsSuperAdmin = objDTOUser.isSuperUser;
 
-        colSystemLogs = context.AdefHelpDeskSystemLog
-            .Select(x => new DTOSystemLog
-                {
-                    LogType = x.LogType,
-                    CreatedDate = x.CreatedDate,
-                    LogMessage = x.LogMessage
-                }).AsQueryable();
+        if (IsSuperAdmin)
+        {
+            await Search();
+        }
+    }
+
+    async Task Search()
+    {
+        colSystemLogs = new List<DTOSystemLog>();
+        Continuation = null;
+        await LoadMore();
+    }
+
+    async Task LoadMore()
+    {
+        if (!IsSuperAdmin)
+        {
+            return;
+        }
+
+        Busy = true;
+        Message = "";
+
+        // The pickers give local days; the store works in UTC
+        DateTime? fromUtc = From?.Date.ToUniversalTime();
+        DateTime? toUtc = To?.Date.AddDays(1).AddTicks(-1).ToUniversalTime();
+
+        var result = await _SystemLogController.SystemLogsAsync(
+            new SystemLogQuery(fromUtc, toUtc, LogType, Contains, 50), Continuation);
+
+        Message = result.errorMessage ?? "";
+        Continuation = result.continuation;
+        colSystemLogs = colSystemLogs.Concat(result.SystemLogList).ToList();
+        Busy = false;
     }
 }

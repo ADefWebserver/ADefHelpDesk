@@ -563,11 +563,6 @@ namespace AdefHelpDeskBase.Controllers
 
                 context.AdefHelpDeskTaskCategories.RemoveRange(colTaskCategories);
 
-                var colAdefHelpDeskLog = from AdefHelpDeskLog in context.AdefHelpDeskLog
-                                         where AdefHelpDeskLog.TaskId == objTask.TaskId
-                                         select AdefHelpDeskLog;
-
-                context.AdefHelpDeskLog.RemoveRange(colAdefHelpDeskLog);
                 context.SaveChanges();
 
                 // Log it
@@ -579,6 +574,19 @@ namespace AdefHelpDeskBase.Controllers
                 // Delete Task
                 context.AdefHelpDeskTasks.Remove(objTask);
                 context.SaveChanges();
+            }
+
+            // The ticket is gone: delete its ticket log and AI log too
+            try
+            {
+                ADefHelpDeskWebApp.Logging.LogStores.Current?.DeleteTicketAsync(TaskId).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Log.InsertSystemLog(DefaultConnection,
+                    Constants.TaskDeleteError,
+                    strCurrentUser,
+                    $"The logs of deleted Task # {TaskId} could not be deleted: {ex.GetBaseException().Message}");
             }
 
             return "";

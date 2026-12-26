@@ -10,6 +10,7 @@
 
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.2" />
+    <PackageReference Include="Aspire.Hosting.Azure.Storage" Version="17.0.2" />
     <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.2" />
     <PackageReference Include="Aspire.Hosting.SqlServer" Version="17.0.2" />
     <!-- Override vulnerable transitive versions (GHSA-jhxf-6qff-p2jg, GHSA-r5w3-c3gf-w53h) -->

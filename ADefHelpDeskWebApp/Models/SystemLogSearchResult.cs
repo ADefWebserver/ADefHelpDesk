@@ -28,5 +28,7 @@ namespace AdefHelpDeskBase.Models
         public List<DTOSystemLog> SystemLogList { get; set; }
         public int totalRows { get; set; }
         public string errorMessage { get; set; }
+        /// <summary>Pass back to get the next rows. Null when there are no more.</summary>
+        public string continuation { get; set; }
     }
 }

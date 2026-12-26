@@ -1,182 +1,268 @@
-﻿@using System.Security.Claims;
-@using ADefHelpDeskWebApp.Data;
-@using ADefHelpDeskWebApp.Data.Models;
-@using Microsoft.AspNetCore.Hosting;
-@using Microsoft.EntityFrameworkCore;
-@using AdefHelpDeskBase.Models;
-@using AdefHelpDeskBase.Models.DataContext;
-@using ADefHelpDeskWebApp.Classes;
+@using ADefHelpDeskWebApp.Logging
+@using ADefHelpDeskWebApp.Upgrade
 @inject IConfiguration _configuration
-@inject IWebHostEnvironment _IWebHostEnvironment
-@inject NavigationManager NavigationManager
-@inherits OwningComponentBase
+@inject UpgradeRunner _UpgradeRunner
+@inject LogMigrator _LogMigrator
+@inject ILogStorageSettings _LogStorageSettings
+@implements IDisposable
 
-@if (@ErrorMessage != "")
+@* Flow: log storage and time zone, scripts, copy the logs, confirm a backup, drop the SQL log tables *@
+
+@if (Stage == "Loading")
 {
-    <h4>@ErrorMessage</h4>
-}
-else
-{
-    <h4>@ExecuteScriptsMode...</h4>
     <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="margin-bottom: 20px" />
 }
 
-@code {
-    [CascadingParameter]
-    private Task<AuthenticationState> authenticationStateTask { get; set; }
+@if (Stage == "Ask")
+{
+    <h4>@(IsInstall ? "Set up log storage" : "Upgrade to version " + UpgradeGate.CodeVersion)</h4>
+    <p>
+        Logs are kept in Azure Table Storage, not in the SQL database.
+        @if (!IsInstall)
+        {
+            <span>Your existing logs are copied there first. Nothing is deleted until the copy has been checked.</span>
+        }
+    </p>
 
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    }
+
+    @if (_LogStorageSettings.FromConfiguration)
+    {
+        <p><b>Log storage:</b> supplied by the host configuration (ConnectionStrings:LogTables).</p>
+    }
+    else
+    {
+        <div style="margin-bottom: 15px">
+            <RadzenLabel Text="Azure Storage connection string" Component="LogStorage" />
+            <RadzenPassword @bind-Value=@StorageConnection Name="LogStorage" Style="width: 100%" AutoComplete="false"
+                            Placeholder="@(HasSavedConnection ? "Already saved. Leave empty to keep it." : "DefaultEndpointsProtocol=https;AccountName=...")" />
+            <small>
+                An Azure Storage account, or Azurite, the free local emulator
+                (for Azurite on this computer enter <code>UseDevelopmentStorage=true</code>).
+            </small>
+        </div>
+    }
+
+    @if (!IsInstall)
+    {
+        <div style="margin-bottom: 15px">
+            <RadzenLabel Text="Time zone of the existing log times" Component="LogZone" />
+            <RadzenDropDown @bind-Value=@ZoneId Name="LogZone" Data=@Zones TextProperty="DisplayName" ValueProperty="Id"
+                            TValue="string" Disabled="@ZoneLocked" Style="width: 100%" />
+            <small>
+                @if (ZoneLocked)
+                {
+                    <span>An earlier upgrade started with this time zone. It cannot be changed now.</span>
+                }
+                else
+                {
+                    <span>Old log times were saved in the server's local time. This is the server's time zone now; change it if the server used another one.</span>
+                }
+            </small>
+        </div>
+    }
+
+    <RadzenButton Text="@(IsInstall ? "Continue" : "Start the upgrade")" Icon="play_arrow" Click="@Start" />
+}
+
+@if (Stage == "Running")
+{
+    <h4>@ProgressStep</h4>
+    @if (ProgressTotal > 0)
+    {
+        <RadzenProgressBar Value="@ProgressPercent" ShowValue="true" Style="margin-bottom: 10px" />
+        <p>@ProgressDone.ToString("N0") of @ProgressTotal.ToString("N0")</p>
+    }
+    else
+    {
+        <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="margin-bottom: 20px" />
+    }
+    <p>You can close this page. The upgrade continues from where it stopped the next time a Super Administrator opens the site.</p>
+}
+
+@if (Stage == "Backup")
+{
+    <h4>All logs were copied and checked</h4>
+    <p>
+        The last step deletes the two log tables from the SQL database. <b>This cannot be undone.</b>
+        Please make a backup of the database first.
+    </p>
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    }
+    <div style="margin-bottom: 15px">
+        <RadzenCheckBox @bind-Value=@BackupConfirmed Name="BackupConfirmed" TValue="bool" />
+        <RadzenLabel Text="I have a backup of the database" Component="BackupConfirmed" Style="margin-left: 8px; vertical-align: middle" />
+    </div>
+    <RadzenButton Text="Finish the upgrade" Icon="done" Disabled="@(!BackupConfirmed)" Click="@Finish" />
+}
+
+@if (Stage == "Failed")
+{
+    <h4>The upgrade stopped</h4>
+    <div class="alert alert-danger" role="alert">@ErrorMessage</div>
+    <p>Nothing was deleted. You can try again; the upgrade continues from where it stopped.</p>
+    <RadzenButton Text="Try again" Icon="refresh" Click="@Retry" />
+}
+
+@code {
     // ExecuteScriptsChanged is an EventCallback that will
     // notify the parent component ExecuteScripts Is complete
     [Parameter] public EventCallback<bool> ExecuteScriptsChanged { get; set; }
 
     [Parameter] public string ExecuteScriptsMode { get; set; }
 
-    int intCurrentDatabaseVersion = 0;
+    string Stage = "Loading";
     string ErrorMessage = "";
-    string VersionNumber = "";
+    bool IsInstall = false;
 
-    ClaimsPrincipal CurrentUser = new ClaimsPrincipal();
+    string StorageConnection = "";
+    bool HasSavedConnection = false;
+    string ZoneId = TimeZoneInfo.Local.Id;
+    bool ZoneLocked = false;
+    List<TimeZoneInfo> Zones = TimeZoneInfo.GetSystemTimeZones().ToList();
+    bool BackupConfirmed = false;
 
-    protected override async Task OnInitializedAsync()
+    string ProgressStep = "Starting...";
+    long ProgressDone = 0;
+    long ProgressTotal = 0;
+    double ProgressPercent => ProgressTotal > 0 ? Math.Round(100.0 * ProgressDone / ProgressTotal, 1) : 0;
+
+    System.Threading.CancellationTokenSource cts = new System.Threading.CancellationTokenSource();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Get current user
-        CurrentUser = (await authenticationStateTask).User;        
+        // Only here, so that nothing runs twice during prerendering
+        if (!firstRender)
+        {
+            return;
+        }
+
+        string strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
+        string version = UpgradeGate.DatabaseVersion(strDefaultConnection);
+
+        // A first install has no version yet, and no logs to copy
+        IsInstall = (version == "00.00.00");
+
+        if (!IsInstall)
+        {
+            var savedZone = await _LogMigrator.SavedZoneAsync();
+            if (savedZone != null)
+            {
+                ZoneId = savedZone.Id;
+                ZoneLocked = true;
+            }
+        }
+
+        if (!Zones.Any(x => x.Id == ZoneId))
+        {
+            Zones.Insert(0, TimeZoneInfo.FindSystemTimeZoneById(ZoneId));
+        }
+
+        HasSavedConnection = !_LogStorageSettings.FromConfiguration && !string.IsNullOrEmpty(_LogStorageSettings.ConnectionString);
+
+        if (IsInstall && _LogStorageSettings.FromConfiguration)
+        {
+            // Nothing to ask
+            await Start();
+        }
+        else
+        {
+            Stage = "Ask";
+            StateHasChanged();
+        }
     }
 
-    protected override async Task
-        OnAfterRenderAsync(bool firstRender)
+    async Task Start()
     {
-        if (firstRender)
+        ErrorMessage = "";
+        Stage = "Running";
+        ProgressStep = "Starting...";
+        ProgressDone = 0;
+        ProgressTotal = 0;
+        StateHasChanged();
+
+        var progress = new Progress<UpgradeProgress>(p =>
         {
-            StateHasChanged();
-            Task.Delay(1000).Wait();
+            ProgressStep = p.Step;
+            ProgressDone = p.Done;
+            ProgressTotal = p.Total;
+            InvokeAsync(StateHasChanged);
+        });
 
-            GetTheCurrentVersion();
+        try
+        {
+            TimeZoneInfo zone = TimeZoneInfo.FindSystemTimeZoneById(ZoneId);
 
-            // Get database conection string
-            string strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
+            // The work is not tied to this page: closing the browser must not leave it half done
+            var result = await Task.Run(() => _UpgradeRunner.PrepareAndCopyAsync(StorageConnection, zone, progress, System.Threading.CancellationToken.None));
 
-            // Get the scripts
-            Dictionary<int, string> ColScripts = UpdateScripts();
-            foreach (var sqlScript in ColScripts)
+            if (!result.Ok)
             {
-                try
-                {
-                    // Only run the script if it is higher than the
-                    // current database version
-                    if (sqlScript.Key > intCurrentDatabaseVersion)
-                    {
-                        string strSQLScript = GetSQLScript(sqlScript.Value);
+                ErrorMessage = result.Message;
+                // A storage problem keeps the administrator on the first step
+                Stage = (result.FailedStep == "Storage") ? "Ask" : "Failed";
+                StateHasChanged();
+                return;
+            }
 
-                        var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-                        optionsBuilder.UseSqlServer(strDefaultConnection);
+            if (await _UpgradeRunner.HasSqlLogRowsAsync())
+            {
+                Stage = "Backup";
+                StateHasChanged();
+                return;
+            }
 
-                        using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-                        {
-                            try
-                            {
-                                await context.Database.ExecuteSqlRawAsync(strSQLScript);
-                            }
-                            catch (Exception ex)
-                            {
-                                ErrorMessage = ex.Message;
-                                StateHasChanged();
-                                return;
-                            }
+            await Finish();
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.GetBaseException().Message;
+            Stage = "Failed";
+            StateHasChanged();
+        }
+    }
 
-                            Task.Delay(1000).Wait();
-                        }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    ErrorMessage = ex.Message;
-                    StateHasChanged();
-                    return;
-                }
+    async Task Finish()
+    {
+        ErrorMessage = "";
+
+        try
+        {
+            var result = await _UpgradeRunner.DropSqlLogsAsync(BackupConfirmed, System.Threading.CancellationToken.None);
+
+            if (!result.Ok)
+            {
+                ErrorMessage = result.Message;
+                Stage = (result.FailedStep == "Backup") ? "Backup" : "Failed";
+                StateHasChanged();
+                return;
             }
 
             // Notify parent component
             await ExecuteScriptsChanged.InvokeAsync(true);
         }
-    }
-
-    private void GetTheCurrentVersion()
-    {
-        // Get the version Number
-        try
+        catch (Exception ex)
         {
-            // Get database conection string
-            string strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
-
-            var GeneralSettings = new GeneralSettings(strDefaultConnection);
-            VersionNumber = GeneralSettings.VersionNumber;
+            ErrorMessage = ex.GetBaseException().Message;
+            Stage = "Failed";
+            StateHasChanged();
         }
-        catch
-        {
-            VersionNumber = "00.00.00";
-        }
-
-        intCurrentDatabaseVersion = ConvertVersionToInteger(VersionNumber);
     }
 
-    #region private static int ConvertVersionToInteger(string strParamVersion)
-    private static int ConvertVersionToInteger(string strParamVersion)
+    void Retry()
     {
-        int intVersionNumber = 0;
-
-        if (strParamVersion != "")
-        {
-            // Strip out possible .sql in string
-            string strVersion = strParamVersion.Replace(".sql", "").Replace(".Sql", "");
-
-            // Split into parts seperated by periods
-            char[] splitchar = { '.' };
-            var strSegments = strVersion.Split(splitchar);
-
-            // Process the segments
-            int i = 0;
-            List<int> colMultiplyers = new List<int> { 10000, 100, 1 };
-            foreach (var strSegment in strSegments)
-            {
-                int intSegmentNumber = Convert.ToInt32(strSegment);
-                intVersionNumber = intVersionNumber + (intSegmentNumber * colMultiplyers[i]);
-                i++;
-            }
-        }
-
-        return intVersionNumber;
+        ErrorMessage = "";
+        Stage = "Ask";
     }
-    #endregion
 
-    #region private String GetSQLScript(string SQLScript)
-    private String GetSQLScript(string SQLScript)
+    public void Dispose()
     {
-        string strSQLScript = "";
-        string strFilePath = _IWebHostEnvironment.ContentRootPath + $@"\SQLScripts\{SQLScript}";
-
-        strSQLScript = System.IO.File.ReadAllText(@strFilePath);
-
-        return strSQLScript;
-    }
-    #endregion
-
-    private static Dictionary<int, string> UpdateScripts()
-    {
-        Dictionary<int, string> ColScripts = new Dictionary<int, string>();
-
-        ColScripts.Add(ConvertVersionToInteger("01.00.00.sql"), "01.00.00.sql");
-        ColScripts.Add(ConvertVersionToInteger("02.10.00.Sql"), "02.10.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("03.10.00.Sql"), "03.10.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("03.20.00.Sql"), "03.20.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("03.30.00.Sql"), "03.30.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("04.00.00.Sql"), "04.00.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("04.10.00.Sql"), "04.10.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("04.20.00.Sql"), "04.20.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("04.25.00.Sql"), "04.25.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("04.30.00.Sql"), "04.30.00.Sql");
-        ColScripts.Add(ConvertVersionToInteger("05.00.00.Sql"), "05.00.00.Sql");
-
-        return ColScripts;
+        cts.Cancel();
+        cts.Dispose();
     }
 }

@@ -372,8 +372,14 @@
                                 <p><b>Description:</b>@($" {@data.LogDescription}")</p>
                             </Template>
                         </RadzenDataList>
-                        <RadzenPager ShowPagingSummary="true" PagingSummaryFormat="@pagingSummaryFormat"
-                                 Count="pageCount" PageSize="3" PageNumbersCount="5" PageChanged="@PageChanged" />
+                        @if (LogMessage != "")
+                        {
+                            <p style="color:red">@LogMessage</p>
+                        }
+                        @if (logContinuation != null)
+                        {
+                            <RadzenButton Text="Load more" Icon="expand_more" ButtonStyle="ButtonStyle.Light" Click="@LoadMoreLogs" />
+                        }
                     </RadzenTabsItem>
                 }
             </Tabs>
@@ -412,8 +418,8 @@
     private List<SelectItem> rolesDropdown = new List<SelectItem>();
     private List<DTOLog> colLogs = new List<DTOLog>();
 
-    string pagingSummaryFormat = "{0} of {1}";
-    int pageCount;
+    string logContinuation = null;
+    string LogMessage = "";
 
     protected override async Task OnInitializedAsync()
     {
@@ -449,28 +455,20 @@
         @if (IsAdmin == true)
         {
             EditLabelText = "Edit";
-            colLogs = GetLogs(0, 3);
+            await LoadMoreLogs();
         }
 
         ShowManualUser = (SelectedTaskForm.RequesterUserId == -1);
     }
 
-    void PageChanged(PagerEventArgs args)
+    // The log is read newest first, a few rows at a time
+    async Task LoadMoreLogs()
     {
-        colLogs = GetLogs(args.Skip, args.Top);
-    }
+        var result = await _LogController.LogsAsync(SelectedTaskForm.TaskId, (colLogs.Count == 0) ? 3 : 10, logContinuation);
 
-    List<DTOLog> GetLogs(int skip, int take)
-    {
-        SearchParameters searchData = new SearchParameters();
-        searchData.searchString = SelectedTaskForm.TaskId.ToString();
-        searchData.rowsPerPage = 3;
-        searchData.pageNumber = skip / 3;
-
-        var result = _LogController.Logs(searchData);
-        pageCount = result.totalRows;
-
-        return result.LogList;
+        LogMessage = result.errorMessage ?? "";
+        logContinuation = result.continuation;
+        colLogs = colLogs.Concat(result.LogList).ToList();
     }
 
     private void PopulateDropdowns()

@@ -19,127 +19,89 @@
 //
 //
 
+using ADefHelpDeskWebApp.Logging;
+using AdefHelpDeskBase.Models;
 using System;
 using System.Collections.Generic;
-using System.Linq;
-using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
-using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
-using AdefHelpDeskBase.Models;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Hosting;
-using System.Security.Cryptography;
-using System.Text;
-using ADefHelpDeskWebApp.Classes;
-using System.IO;
-using Microsoft.Extensions.Configuration;
-using AdefHelpDeskBase.Models.DataContext;
-using Microsoft.AspNetCore.Http;
-using System.Linq.Dynamic.Core;
 
 namespace ADefHelpDeskWebApp.Controllers
 {
     public class SystemLogController
     {
-        private IConfiguration _config { get; set; }
+        private readonly ILogStore _logStore;
 
-        public SystemLogController(IConfiguration config)
+        public SystemLogController(ILogStore logStore)
         {
-            _config = config;
+            _logStore = logStore;
         }
 
-        #region public SystemLogSearchResult SystemLogs(SearchParameters searchData)
-        public SystemLogSearchResult SystemLogs(SearchParameters searchData)
+        #region public Task<SystemLogSearchResult> SystemLogsAsync(SystemLogQuery query, string continuation)
+        // The caller must check that the user is a Super Administrator
+        public Task<SystemLogSearchResult> SystemLogsAsync(SystemLogQuery query, string continuation)
         {
-            SystemLogSearchResult objSystemLogSearchResult = new SystemLogSearchResult();
-
-            // Must be a Super Administrator to call this Method
-
-            return SystemLogsMethod(searchData, GetConnectionString());
+            return SystemLogsMethodAsync(_logStore, query, continuation, 0);
         }
         #endregion
 
         // Methods
 
-        #region public static SystemLogSearchResult SystemLogsMethod(SearchParameters searchData, string ConnectionString)
-        public static SystemLogSearchResult SystemLogsMethod(SearchParameters searchData, string ConnectionString)
+        #region public static async Task<SystemLogSearchResult> SystemLogsMethodAsync(ILogStore logStore, SystemLogQuery query, string continuation, int pageNumber, CancellationToken ct = default)
+        /// <summary>
+        /// System log rows, newest first. pageNumber (zero based) is honoured up to
+        /// row 5,000; beyond that use the continuation that is returned.
+        /// </summary>
+        public static async Task<SystemLogSearchResult> SystemLogsMethodAsync(ILogStore logStore, SystemLogQuery query, string continuation, int pageNumber, CancellationToken ct = default)
         {
             SystemLogSearchResult objSystemLogSearchResult = new SystemLogSearchResult();
             objSystemLogSearchResult.SystemLogList = new List<DTOSystemLog>();
-
-            var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-            optionsBuilder.UseSqlServer(ConnectionString);
-
-            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-            {
-                var Query = from systemLog in context.AdefHelpDeskSystemLog
-                            select systemLog;
-
-                // filter
-                if (!string.IsNullOrEmpty(searchData.searchString))
-                {
-                    Query = Query.Where(searchData.searchString.Replace(";", "").Replace("--", ""));
-                }
-
-                // sorting
-                if (!string.IsNullOrEmpty(searchData.orderBy))
-                {
-                    Query = Query.OrderBy(searchData.orderBy.Replace(";", "").Replace("--", ""));
-                }
-
-                var QueryResult = (from systemLog in Query
-                                   select systemLog)
-                                   .Skip(searchData.rowsPerPage * (searchData.pageNumber))
-                                   .Take(searchData.rowsPerPage)
-                                   .ToList();
-
-                List<DTOSystemLog> colDTOSystemLog = new List<DTOSystemLog>();
-
-                foreach (var item in QueryResult)
-                {
-                    DTOSystemLog objDTOSystemLog = new DTOSystemLog();
-
-                    objDTOSystemLog.LogID = item.LogId;
-                    objDTOSystemLog.LogType = item.LogType;
-                    objDTOSystemLog.LogMessage = item.LogMessage;
-                    objDTOSystemLog.UserName = item.UserName ?? "";
-                    objDTOSystemLog.CreatedDate = item.CreatedDate;
-
-                    colDTOSystemLog.Add(objDTOSystemLog);
-                }
-
-                objSystemLogSearchResult.SystemLogList = colDTOSystemLog;
-                objSystemLogSearchResult.totalRows = Query.Count();
-                objSystemLogSearchResult.errorMessage = string.Empty;
-            }
-
-            return objSystemLogSearchResult;
-        }
-        #endregion
-
-        // Utility
-
-        #region private string GetConnectionString()
-        private string GetConnectionString()
-        {
-            // Use this method to make sure we get the latest one
-            string strConnectionString = "ERRROR:UNSET-CONECTION-STRING";
+            objSystemLogSearchResult.totalRows = -1; // Unknown
+            objSystemLogSearchResult.errorMessage = string.Empty;
 
             try
             {
-                strConnectionString = _config.GetConnectionString("DefaultConnection");
+                // Pages before the one asked for are read and skipped
+                if (string.IsNullOrEmpty(continuation) && pageNumber > 0)
+                {
+                    int toSkip = Math.Min(pageNumber * query.PageSize, TableLogStore.MaxScanRows);
+
+                    while (toSkip > 0)
+                    {
+                        var skipped = await logStore.ReadSystemAsync(query with { PageSize = Math.Min(toSkip, 1000) }, continuation, ct);
+                        toSkip -= Math.Max(skipped.Rows.Count, 1);
+                        continuation = skipped.Continuation;
+
+                        if (continuation == null)
+                        {
+                            // There is no such page
+                            return objSystemLogSearchResult;
+                        }
+                    }
+                }
+
+                var page = await logStore.ReadSystemAsync(query, continuation, ct);
+
+                foreach (var item in page.Rows)
+                {
+                    objSystemLogSearchResult.SystemLogList.Add(new DTOSystemLog
+                    {
+                        LogID = item.LegacyLogId,
+                        LogType = item.LogType,
+                        LogMessage = item.Message,
+                        UserName = item.UserName ?? "",
+                        CreatedDate = item.CreatedUtc.ToLocalTime()
+                    });
+                }
+
+                objSystemLogSearchResult.continuation = page.Continuation;
             }
-            catch
+            catch (Exception ex)
             {
-                // Do nothing
+                objSystemLogSearchResult.errorMessage = "The log could not be read: " + ex.GetBaseException().Message;
             }
 
-            return strConnectionString;
+            return objSystemLogSearchResult;
         }
         #endregion
     }

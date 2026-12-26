@@ -9,7 +9,6 @@ namespace AdefHelpDeskBase.Models.DataContext
     {
         public AdefHelpDeskTasks()
         {
-            AdefHelpDeskLog = new HashSet<AdefHelpDeskLog>();
             AdefHelpDeskTaskAssociations = new HashSet<AdefHelpDeskTaskAssociations>();
             AdefHelpDeskTaskCategories = new HashSet<AdefHelpDeskTaskCategories>();
             AdefHelpDeskTaskDetails = new HashSet<AdefHelpDeskTaskDetails>();
@@ -32,7 +31,6 @@ namespace AdefHelpDeskBase.Models.DataContext
         public string RequesterPhone { get; set; }
         public int? EstimatedHours { get; set; }
 
-        public virtual ICollection<AdefHelpDeskLog> AdefHelpDeskLog { get; set; }
         public virtual ICollection<AdefHelpDeskTaskAssociations> AdefHelpDeskTaskAssociations { get; set; }
         public virtual ICollection<AdefHelpDeskTaskCategories> AdefHelpDeskTaskCategories { get; set; }
         public virtual ICollection<AdefHelpDeskTaskDetails> AdefHelpDeskTaskDetails { get; set; }
