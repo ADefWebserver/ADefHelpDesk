@@ -45,6 +45,14 @@ namespace AdefHelpDeskBase.Models
         public string requesterPhone { get; set; }
         public int? estimatedHours { get; set; }
         public bool? sendEmails { get; set; }
+        /// <summary>
+        /// The status the caller saw when it loaded the ticket. When present and different
+        /// from the database, an update saves nothing and says the ticket changed.
+        /// Callers that omit it behave as before.
+        /// </summary>
+        public string originalStatus { get; set; }
+        /// <summary>The assigned role the caller saw when it loaded the ticket. See originalStatus.</summary>
+        public int? originalAssignedRoleId { get; set; }
         public List<int> selectedTreeNodes { get; set; }
         public List<DTOTaskDetail> colDTOTaskDetail { get; set; }
     }

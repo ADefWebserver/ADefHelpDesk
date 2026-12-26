@@ -782,6 +782,17 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
 
                             if (objAdefHelpDeskTasks != null)
                             {
+                                // A stale window: the caller says what it saw when it loaded the ticket.
+                                // If status or role changed since, nothing is saved.
+                                if ((objTask.originalStatus != null && objTask.originalStatus != objAdefHelpDeskTasks.Status)
+                                    || (objTask.originalAssignedRoleId.HasValue
+                                        && Math.Max(objTask.originalAssignedRoleId.Value, 0) != Math.Max(objAdefHelpDeskTasks.AssignedRoleId, 0)))
+                                {
+                                    objDTOStatus.Success = false;
+                                    objDTOStatus.StatusMessage = "This ticket was changed by someone else after you opened it. Nothing was saved. Reload the ticket and make your change again.";
+                                    return objDTOStatus;
+                                }
+
                                 // Get intOrginalAssignmentRole to determine if Assigned users will need to be notified
                                 intOrginalAssignmentRole = objAdefHelpDeskTasks.AssignedRoleId;
 
@@ -816,6 +827,9 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                 string strLogUserName = (IsAuthenticated) ? strCurrentUser : "[Unauthenticated]";
                                 Log.InsertLog(ConnectionString, objAdefHelpDeskTasks.TaskId, intUserId, $"{strLogUserName} updated ticket.");
                                 #endregion
+
+                                // Staff changed the ticket: the AI state follows (tickets without an AI row are left alone)
+                                ADefHelpDeskWebApp.NextGen.NextGenServices.Lifecycle?.OnTicketUpdated(objAdefHelpDeskTasks.TaskId);
                             }
                             else
                             {
@@ -1042,6 +1056,8 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                 }
                             }
                             #endregion
+
+                            bool boolIsNewDetail = (paramAdefHelpDeskTaskDetails.detailId == -1);
 
                             if (paramAdefHelpDeskTaskDetails.detailId == -1)
                             {
@@ -1309,6 +1325,13 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                 #endregion
 
                                 #endregion
+                            }
+
+                            // A new comment may change the AI state of the ticket (tickets without an AI row are left alone)
+                            if (boolIsNewDetail)
+                            {
+                                ADefHelpDeskWebApp.NextGen.NextGenServices.Lifecycle?.OnCommentSaved(
+                                    objAdefHelpDeskTask.TaskId, objAdefHelpDeskTaskDetails.DetailId, objAdefHelpDeskTaskDetails.DetailType, intUserId, IsAdministrator);
                             }
 
                             // Notify user

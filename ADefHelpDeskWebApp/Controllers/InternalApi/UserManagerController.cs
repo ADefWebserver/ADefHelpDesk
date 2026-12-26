@@ -630,7 +630,8 @@ namespace AdefHelpDeskBase.Controllers
                     context.AdefHelpDeskUserRoles.Remove(objUserRole);
                 }
 
-                context.SaveChanges();
+                // The roles and the user are removed in one save: if the user cannot be
+                // deleted, the user keeps its roles. (MCP tokens are deleted with the user.)
 
                 // Delete User in AdefHelpDeskUsers
                 context.AdefHelpDeskUsers.Remove(objDTOUser);

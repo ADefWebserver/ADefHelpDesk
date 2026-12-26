@@ -17,6 +17,8 @@
 @inject RoleController _RoleController
 @inject NavigationManager NavigationManager
 @inject DialogService DialogService
+@inject ADefHelpDeskWebApp.NextGen.AiRoleService _AiRoleService
+@inject ADefHelpDeskWebApp.NextGen.IActorResolver _ActorResolver
 <h3>Roles</h3>
 @if (@IsSuperAdmin)
 {
@@ -37,7 +39,20 @@
 					<RadzenButton ButtonStyle="ButtonStyle.Secondary" Icon="edit" Click=@(() => EditRole(data)) />
 				</Template>
 			</RadzenDataGridColumn>
-			<RadzenDataGridColumn TItem="RoleDTO" Property="roleName" Title="roleName" />
+			<RadzenDataGridColumn TItem="RoleDTO" Property="roleName" Title="Role" />
+			<RadzenDataGridColumn TItem="RoleDTO" Title="Tickets it handles" Sortable=false Filterable=false>
+				<Template Context="data">
+					@{ var info = InfoFor(data.iD); }
+					@if (info.IsCatchAll)
+					{
+						<RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Catch-all" Style="margin-right: 6px" />
+					}
+					<span style="white-space: normal">@Shorten(info.TicketDescription)</span>
+				</Template>
+			</RadzenDataGridColumn>
+			<RadzenDataGridColumn Width="110px" TItem="RoleDTO" Title="Members" Sortable=false Filterable=false>
+				<Template Context="data">@InfoFor(data.iD).MemberCount</Template>
+			</RadzenDataGridColumn>
 		</Columns>
 	</RadzenDataGrid>
 }
@@ -70,8 +85,26 @@
 		RefreshGrid();
 	}
 
+	List<ADefHelpDeskWebApp.NextGen.AiRoleInfo> colAiRoles = new List<ADefHelpDeskWebApp.NextGen.AiRoleInfo>();
+
+	ADefHelpDeskWebApp.NextGen.AiRoleInfo InfoFor(int roleId) =>
+		colAiRoles.FirstOrDefault(x => x.RoleId == roleId)
+		?? new ADefHelpDeskWebApp.NextGen.AiRoleInfo(roleId, "", "", false, false, false, 0, null);
+
+	string Shorten(string text) => (text ?? "").Length <= 120 ? text : text.Substring(0, 120) + "...";
+
 	void RefreshGrid()
 	{
+		// Descriptions, catch-all and permissions live in a side table
+		try
+		{
+			colAiRoles = _AiRoleService.GetAllAsync().GetAwaiter().GetResult().ToList();
+		}
+		catch
+		{
+			colAiRoles = new List<ADefHelpDeskWebApp.NextGen.AiRoleInfo>();
+		}
+
 		var filter = new LoadDataArgs();
 		filter.Skip = 0;
 		filter.Top = 100;
@@ -113,9 +146,34 @@
 	async Task EditRole(RoleDTO Role)
 	{
 		Message = "";
+		var info = InfoFor(Role.iD);
+		string description = info.TicketDescription;
+		bool isCatchAll = info.IsCatchAll;
+		bool suggestOnComments = info.SuggestOnComments;
+		bool canApproveKb = info.CanApproveKb;
+
 		var result = await DialogService.OpenAsync("Edit Role", ds =>
 		@<div>
-			<p Style="margin-bottom: 1rem"><RadzenTextBox Name="Role" @bind-Value=Role.roleName /></p>
+			<RadzenLabel Text="Name" Component="Role" />
+			<p Style="margin-bottom: 1rem"><RadzenTextBox Name="Role" @bind-Value=Role.roleName MaxLength="50" Style="width: 100%" /></p>
+			<RadzenLabel Text="Which tickets does this role handle?" Component="RoleDescription" />
+			<p Style="margin-bottom: 0.25rem">
+				<RadzenTextArea Name="RoleDescription" @bind-Value=description Rows="5" Style="width: 100%"
+					Placeholder="In plain language. Example: Billing questions, invoices, refunds and payment problems." />
+			</p>
+			<p><small>The AI reads this to decide where a ticket goes when it cannot solve it.</small></p>
+			<p>
+				<RadzenCheckBox @bind-Value=isCatchAll Name="RoleCatchAll" TValue="bool" />
+				<RadzenLabel Text="Catch-all: gets every ticket no other role fits (one role only)" Component="RoleCatchAll" Style="margin-left: 8px" />
+			</p>
+			<p>
+				<RadzenCheckBox @bind-Value=suggestOnComments Name="RoleSuggest" TValue="bool" />
+				<RadzenLabel Text="Suggest a reply when a customer comments on this role's tickets" Component="RoleSuggest" Style="margin-left: 8px" />
+			</p>
+			<p>
+				<RadzenCheckBox @bind-Value=canApproveKb Name="RoleApproveKb" TValue="bool" />
+				<RadzenLabel Text="Members can edit and approve knowledgebase pages" Component="RoleApproveKb" Style="margin-left: 8px" />
+			</p>
 			<div class="row">
 				<div class="col-md-12">
 					<RadzenButton Text="Save" Click="() => ds.Close(true)" ButtonStyle="ButtonStyle.Success" Style="margin-bottom: 10px; width: 150px" />
@@ -125,33 +183,58 @@
 					}
 					</div>
 				</div>
-			</div> );
+			</div>, new DialogOptions() { Width = "640px" });
+
+		string strCurrentUserName = CurrentUser.Identity.Name;
 
 		switch (result)
 		{
 			case true:
 				// Save
+				if (string.IsNullOrWhiteSpace(Role.roleName))
+				{
+					Message = "Enter a name for the role.";
+					break;
+				}
+
+				int roleId = Role.iD;
+
 				if (Role.iD > 0) // Existing Record
 				{
-					var UpdateResult = _RoleController.Put(Role.iD, Role);
+					var UpdateResult = _RoleController.Put(Role.iD, Role, strCurrentUserName);
 					if(!UpdateResult.Success)
 					{
 						Message = UpdateResult.StatusMessage;
-					}
-					else
-					{
-						RefreshGrid();
+						break;
 					}
 				}
 				else // New Record
 				{
-					var InsertResult = _RoleController.Post(Role);
-					RefreshGrid();
+					var InsertResult = _RoleController.Post(Role, strCurrentUserName);
+					if (InsertResult == null)
+					{
+						Message = "Must be a Super Administrator to change roles.";
+						break;
+					}
+					roleId = InsertResult.iD;
 				}
+
+				// Description, catch-all and permissions (checked on the server: superuser only, one catch-all)
+				var actor = await _ActorResolver.FromPrincipalAsync(CurrentUser);
+				if (actor != null && roleId > 0)
+				{
+					var saved = await _AiRoleService.SaveAsync(actor, roleId, description, isCatchAll, suggestOnComments, canApproveKb, info.RowVer);
+					if (!saved.Ok)
+					{
+						Message = saved.Message;
+					}
+				}
+
+				RefreshGrid();
 				break;
 			case false:
 				// Delete
-				var DeleteResult = _RoleController.Delete(Role.iD);
+				var DeleteResult = _RoleController.Delete(Role.iD, strCurrentUserName);
 				if(!DeleteResult.Success)
 				{
 					Message = DeleteResult.StatusMessage;

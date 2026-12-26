@@ -34,6 +34,91 @@ namespace ADefHelpDeskWebApp.Classes
         /// <summary>Set by tests only: receives (to, subject, body) instead of sending.</summary>
         internal static Action<string, string, string> TestSink;
 
+        /// <summary>Set by tests only: receives (to, fromName, subject, body) and returns the error, or "".</summary>
+        internal static Func<string, string, string, string, System.Threading.Tasks.Task<string>> TestSinkAsync;
+
+        #region public static async Task<string> SendMailWithNameAsync(string DefaultConnection, string MailTo, string MailToDisplayName, string FromDisplayName, string Header, string Subject, string Body)
+        /// <summary>
+        /// Sends one email with a sender display name (the configured from-address is kept,
+        /// so existing SMTP rules keep working) and waits for the result.
+        /// Returns "" when the server accepted it, otherwise the error. It never throws.
+        /// </summary>
+        public static async System.Threading.Tasks.Task<string> SendMailWithNameAsync(string DefaultConnection, string MailTo, string MailToDisplayName, string FromDisplayName, string Header, string Subject, string Body)
+        {
+            // Tests replace the sender so that no SMTP server is needed
+            if (TestSinkAsync != null)
+            {
+                return await TestSinkAsync(MailTo, FromDisplayName, Subject, Body);
+            }
+
+            try
+            {
+                GeneralSettings settings = new GeneralSettings(DefaultConnection);
+
+                if (settings.SMTPServer.Trim().Length == 0 || settings.SMTPFromEmail.Trim().Length == 0)
+                {
+                    return "Error: Cannot send email - SMTP server or from-address not set";
+                }
+
+                string host = settings.SMTPServer.Trim();
+                int port = 25;
+                int portPos = host.IndexOf(":");
+                if (portPos > -1)
+                {
+                    port = Int32.Parse(host.Substring(portPos + 1));
+                    host = host.Substring(0, portPos);
+                }
+
+                using var message = new System.Net.Mail.MailMessage(
+                    new System.Net.Mail.MailAddress(settings.SMTPFromEmail, string.IsNullOrWhiteSpace(FromDisplayName) ? settings.SMTPFromEmail : FromDisplayName),
+                    new System.Net.Mail.MailAddress(MailTo, MailToDisplayName ?? ""));
+
+                message.SubjectEncoding = Encoding.UTF8;
+                message.BodyEncoding = Encoding.UTF8;
+                message.Subject = (Subject ?? "").Trim();
+                message.IsBodyHtml = true;
+                message.Body = Body ?? "";
+
+                if (!string.IsNullOrEmpty(Header))
+                {
+                    message.Headers.Add("In-Reply-To", $"ADefHelpDesk-{Header}");
+                }
+
+                message.AlternateViews.Add(System.Net.Mail.AlternateView.CreateAlternateViewFromString(Utility.ConvertToText(Body ?? ""), null, "text/plain"));
+                message.AlternateViews.Add(System.Net.Mail.AlternateView.CreateAlternateViewFromString(Body ?? "", null, "text/html"));
+
+                using var smtpClient = new System.Net.Mail.SmtpClient(host, port);
+
+                switch (settings.SMTPAuthendication)
+                {
+                    case "1":
+                        // basic
+                        if (settings.SMTPUserName != "" & settings.SMTPPassword != "")
+                        {
+                            smtpClient.UseDefaultCredentials = false;
+                            smtpClient.Credentials = new System.Net.NetworkCredential(settings.SMTPUserName, settings.SMTPPassword);
+                        }
+                        break;
+                    case "2":
+                        // NTLM
+                        smtpClient.UseDefaultCredentials = true;
+                        break;
+                }
+
+                smtpClient.EnableSsl = settings.SMTPSecure;
+                smtpClient.Timeout = 60000;
+
+                await smtpClient.SendMailAsync(message);
+                return "";
+            }
+            catch (Exception ex)
+            {
+                string error = ex.InnerException == null ? ex.Message : string.Concat(ex.Message, " ", ex.InnerException.Message);
+                return string.IsNullOrEmpty(error) ? "Error: the email could not be sent" : error;
+            }
+        }
+        #endregion
+
         #region public static string SendMail(bool SendAsync, string DefaultConnection, string MailTo, string MailToDisplayName, string Cc, string Bcc, string ReplyTo, string Header, string Subject, string Body)
         public static string SendMail(bool SendAsync, string DefaultConnection, string MailTo, string MailToDisplayName, string Cc, string Bcc, string ReplyTo, string Header, string Subject, string Body)
         {

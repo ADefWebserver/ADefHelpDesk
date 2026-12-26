@@ -52,26 +52,41 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
         }
         #endregion
 
-        #region public DTOStatus Put(int id, RoleDTO RoleDTO)
-        public DTOStatus Put(int id, RoleDTO RoleDTO)
+        #region public DTOStatus Put(int id, RoleDTO RoleDTO, string CurrentUserName)
+        public DTOStatus Put(int id, RoleDTO RoleDTO, string CurrentUserName)
         {
             // Must be a Super Administrator to call this Method
+            if (!UtilitySecurity.IsSuperUser(CurrentUserName, GetConnectionString()))
+            {
+                return new DTOStatus { Success = false, StatusMessage = "Must be a Super Administrator to change roles." };
+            }
+
             return UpdateRole(id, RoleDTO, GetConnectionString());
         }
         #endregion
 
-        #region public RoleDTO Post(RoleDTO RoleDTO)
-        public RoleDTO Post(RoleDTO RoleDTO)
+        #region public RoleDTO Post(RoleDTO RoleDTO, string CurrentUserName)
+        public RoleDTO Post(RoleDTO RoleDTO, string CurrentUserName)
         {
             // Must be a Super Administrator to call this Method
+            if (!UtilitySecurity.IsSuperUser(CurrentUserName, GetConnectionString()))
+            {
+                return null;
+            }
+
             return CreateRole(RoleDTO, GetConnectionString());
         }
         #endregion
 
-        #region public DTOStatus Delete(int id)
-        public DTOStatus Delete(int id)
+        #region public DTOStatus Delete(int id, string CurrentUserName)
+        public DTOStatus Delete(int id, string CurrentUserName)
         {
             // Must be a Super Administrator to call this Method
+            if (!UtilitySecurity.IsSuperUser(CurrentUserName, GetConnectionString()))
+            {
+                return new DTOStatus { Success = false, StatusMessage = "Must be a Super Administrator to change roles." };
+            }
+
             return DeleteRole(id, GetConnectionString());
         }
         #endregion
@@ -171,6 +186,14 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
             // Status to return
             DTOStatus objDTOStatus = new DTOStatus();
             objDTOStatus.Success = true;
+
+            // The catch-all role receives every ticket no other role fits, so it cannot be deleted
+            if (ADefHelpDeskWebApp.NextGen.AiRoleService.IsCatchAll(ConnectionString, id))
+            {
+                objDTOStatus.Success = false;
+                objDTOStatus.StatusMessage = "This is the catch-all role and cannot be deleted. Choose another catch-all role first.";
+                return objDTOStatus;
+            }
 
             var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
             optionsBuilder.UseSqlServer(ConnectionString);

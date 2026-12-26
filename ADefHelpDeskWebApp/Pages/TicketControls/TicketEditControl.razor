@@ -612,6 +612,11 @@
             ExistingDTOTask.selectedTreeNodes = SelectedTreeNodes;
             ExistingDTOTask.colDTOTaskDetail = new List<DTOTaskDetail>();
 
+            // What this window saw when it loaded the ticket. If the ticket changed since
+            // (for example the AI sent it to a team), the save is refused instead of undoing that.
+            ExistingDTOTask.originalStatus = SelectedTask.status;
+            ExistingDTOTask.originalAssignedRoleId = SelectedTask.assignedRoleId;
+
             // Get additional values
             int intUserId = (objCurrentUser.userId != -1) ? objCurrentUser.userId : -1;
             bool IsSuperUser = false;
@@ -643,6 +648,10 @@
             else
             {
                 Message = "Saved";
+
+                // This window now knows the saved values
+                SelectedTask.status = ExistingDTOTask.status;
+                SelectedTask.assignedRoleId = ExistingDTOTask.assignedRoleId ?? -1;
             }
 
             showWaitGraphic = false;

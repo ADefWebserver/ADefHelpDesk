@@ -48,7 +48,8 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddScoped<IdentityUserAccessor>();
             builder.Services.AddScoped<IdentityRedirectManager>();
 
-            builder.Services.AddDbContext<ADefHelpDeskContext>(options =>
+            // The factory is for the new services; it also registers the scoped context existing code uses
+            builder.Services.AddDbContextFactory<ADefHelpDeskContext>(options =>
             options.UseSqlServer(
                 builder.Configuration.GetConnectionString("DefaultConnection")));
 
@@ -214,6 +215,22 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddScoped<SearchParametersController>();
             builder.Services.AddScoped<LogController>();
 
+            // Next Generation App
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.NextGenSettings>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.NextGenReadiness>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.IActorResolver, ADefHelpDeskWebApp.NextGen.ActorResolver>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.AiRoleService>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.IAiClientProvider, ADefHelpDeskWebApp.NextGen.Ai.AiClientProvider>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Knowledge.IKnowledgeStore, ADefHelpDeskWebApp.NextGen.Knowledge.KnowledgeStore>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.AiLogWriter>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.ISupportAgent, ADefHelpDeskWebApp.NextGen.Ai.SupportAgent>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.ITicketRouter, ADefHelpDeskWebApp.NextGen.Ai.TicketRouter>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.TicketLifecycle>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.IConversationService, ADefHelpDeskWebApp.NextGen.ConversationService>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Staff.IStaffAssistService, ADefHelpDeskWebApp.NextGen.Staff.StaffAssistService>();
+            builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Staff.InsightsJob>();
+            builder.Services.AddHostedService<ADefHelpDeskWebApp.NextGen.NextGenWorker>();
+
             // Radzen Services
             builder.Services.AddScoped<DialogService>();
             builder.Services.AddScoped<NotificationService>();
@@ -227,6 +244,7 @@ namespace ADefHelpDeskWebApp
 
             // For the static methods that cannot take a service
             ADefHelpDeskWebApp.Logging.LogStores.Current = app.Services.GetRequiredService<ADefHelpDeskWebApp.Logging.ILogStore>();
+            ADefHelpDeskWebApp.NextGen.NextGenServices.Lifecycle = app.Services.GetRequiredService<ADefHelpDeskWebApp.NextGen.TicketLifecycle>();
 
             // Configure the HTTP request pipeline.
             if (!app.Environment.IsDevelopment())

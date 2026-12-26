@@ -216,8 +216,7 @@ namespace AdefHelpDeskBase.Models.DataContext
                     .HasMaxLength(150);
 
                 entity.Property(e => e.SettingValue)
-                    .IsRequired()
-                    .HasMaxLength(250);
+                    .IsRequired();
             });
 
             modelBuilder.Entity<AdefHelpDeskTaskAssociations>(entity =>
