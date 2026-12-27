@@ -1,0 +1,73 @@
+@page "/help"
+@page "/help/{Guide}"
+@using ADefHelpDeskWebApp.Classes
+@inject IWebHostEnvironment _Environment
+@inject IConfiguration _configuration
+@* The two guides. The text is Markdown in wwwroot/help, so the same files can be read on GitHub. *@
+<PageTitle>@PageName</PageTitle>
+@if (Html == null)
+{
+    <div class="dx-page-head">
+        <div>
+            <h1 class="dx-title">Help</h1>
+            <p class="dx-lead">Choose the guide that fits you.</p>
+        </div>
+    </div>
+    <section class="dx-card">
+        <h2 class="dx-h2">Customer guide</h2>
+        <p class="dx-muted">Ask for help, follow your tickets and reply to the support team.</p>
+        <a class="dx-btn dx-btn-primary" href="help/customers">Open the customer guide</a>
+    </section>
+    <section class="dx-card">
+        <h2 class="dx-h2">Administrator guide</h2>
+        <p class="dx-muted">Set up the help desk, work on tickets and run the AI assistant.</p>
+        <a class="dx-btn" href="help/administrators">Open the administrator guide</a>
+    </section>
+}
+else
+{
+    <div class="dx-help-guide">
+        <div class="dx-row" style="margin-bottom: 18px">
+            <a class="dx-btn dx-btn-primary" href="">Go to the help desk</a>
+            @if (IsSignedIn)
+            {
+                <a class="dx-btn" href="tickets">Existing tickets</a>
+            }
+            else
+            {
+                <a class="dx-btn" href="Identity/Account/Login">Log in</a>
+            }
+            @if (IsSuperUser && GuideKey == HelpGuides.Administrators)
+            {
+                <a class="dx-btn" href="nextgensettings">Administration</a>
+            }
+            <a style="margin-left: auto" href="help">All guides</a>
+        </div>
+        <article class="dx-card kb-page">@((MarkupString)Html)</article>
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    /// <summary>"customers" or "administrators". Anything else shows the list of guides.</summary>
+    [Parameter] public string Guide { get; set; }
+
+    string GuideKey = "";
+    string Html;
+    bool IsSignedIn = false;
+    bool IsSuperUser = false;
+
+    string PageName => Html == null ? "Help" : GuideKey == HelpGuides.Administrators ? "Administrator guide" : "Customer guide";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        GuideKey = (Guide ?? "").ToLowerInvariant();
+        Html = HelpGuides.Read(_Environment.WebRootFileProvider, GuideKey);
+
+        var user = (await authenticationStateTask).User;
+        IsSignedIn = user.Identity?.IsAuthenticated == true;
+        IsSuperUser = IsSignedIn && UtilitySecurity.IsSuperUser(user.Identity.Name ?? "", _configuration["ConnectionStrings:DefaultConnection"]);
+    }
+}

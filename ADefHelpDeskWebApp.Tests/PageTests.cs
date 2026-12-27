@@ -165,6 +165,37 @@ public class PageTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Help_guides_render_and_their_links_work()
+    {
+        await using var site = await StartAsync();
+        var anonymous = site.Factory.CreateClient();
+
+        string list = await site.PageAsync(anonymous, "/help");
+        Assert.Contains("help/customers", list);
+        Assert.Contains("help/administrators", list);
+        Assert.Contains("href=\"help/administrators\"", await site.PageAsync(await site.SignInAsync(site.H.StaffUser), "/tickets"));
+
+        foreach (string guide in new[] { "customers", "administrators" })
+        {
+            string html = await site.PageAsync(anonymous, "/help/" + guide);
+            Assert.DoesNotContain(".md\"", html);
+
+            var images = Regex.Matches(html, "src=\"(help/images/[^\"]+)\"").Select(x => x.Groups[1].Value).Distinct().ToList();
+            Assert.NotEmpty(images);
+
+            foreach (string image in images)
+            {
+                var response = await anonymous.GetAsync("/" + image);
+                Assert.True(response.StatusCode == HttpStatusCode.OK && response.Content.Headers.ContentType?.MediaType == "image/png", image);
+            }
+
+            var anchors = Regex.Matches(html, $"href=\"help/{guide}#([^\"]+)\"").Select(x => x.Groups[1].Value).Distinct().ToList();
+            Assert.NotEmpty(anchors);
+            Assert.All(anchors, anchor => Assert.Contains($"id=\"{anchor}\"", html));
+        }
+    }
+
+    [Fact]
     public async Task Staff_and_administrator_pages_render()
     {
         await using var site = await StartAsync();

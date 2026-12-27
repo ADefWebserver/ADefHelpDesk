@@ -10,6 +10,7 @@
 @inject ADefHelpDeskContext context
 @inject NavigationManager NavigationManager
 @inject ADefHelpDeskWebApp.NextGen.NextGenSettings _NextGenSettings
+@inject ADefHelpDeskWebApp.Upgrade.UpgradeGate UpgradeGate
 @implements IDisposable
 @* The site header: logo, main navigation, greeting and sign-out. *@
 <header class="dx-header">
@@ -35,6 +36,10 @@
             {
                 <a href="mcptokens" aria-current="@Current("mcptokens")">MCP Tokens</a>
             }
+        }
+        @if (UpgradeGate.IsReady)
+        {
+            <a href="@(IsAdmin ? "help/administrators" : "help/customers")" aria-current="@Current("help")" data-ai-id="nav-help">Help</a>
         }
     </nav>
     <div class="dx-user">

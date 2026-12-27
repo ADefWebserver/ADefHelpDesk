@@ -255,3 +255,14 @@ h1, h2, h3, h4 { font-family: var(--dx-display); font-weight: 700; color: var(--
 .dx-footer a { text-decoration: none; }
 .dx-footer a:hover { text-decoration: underline; }
 a.dx-btn, a.dx-btn:hover { text-decoration: none; }
+
+/* The customer and administrator guides (help/...) */
+.dx-help-guide { max-width: 900px; margin: 0 auto; }
+.dx-help-guide .kb-page { padding: 28px 32px; line-height: 1.6; }
+.dx-help-guide .kb-page h1 { font-size: 30px; }
+.dx-help-guide .kb-page h2 { font-size: 22px; margin: 36px 0 10px; scroll-margin-top: 16px; }
+.dx-help-guide .kb-page h3 { font-size: 17px; margin: 24px 0 8px; scroll-margin-top: 16px; }
+.dx-help-guide .kb-page img { display: block; margin: 14px 0 20px; border: 1px solid var(--dx-line); border-radius: 8px; }
+.dx-help-guide .kb-page table { display: block; overflow-x: auto; margin: 0 0 16px; }
+.dx-help-guide .kb-page td, .dx-help-guide .kb-page th { padding: 8px 12px; text-align: left; vertical-align: top; }
+@media (max-width: 600px) { .dx-help-guide .kb-page { padding: 20px 16px; } }

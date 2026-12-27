@@ -5,6 +5,13 @@
 
 ## [ADefHelpDesk.com ](https://ADefHelpDesk.com) / [Documentation](https://www.adefwebserver.com/ADefHelpDeskDocumentation/)
 
+### Guides with screenshots
+
+- [Customer guide](ADefHelpDeskWebApp/wwwroot/help/customer-guide.md): ask for help, follow your tickets and reply to the support team.
+- [Administrator guide](ADefHelpDeskWebApp/wwwroot/help/administrator-guide.md): set up the help desk, work on tickets and run the AI assistant.
+
+The same guides are on every site under **Help** in the top menu (`/help`).
+
 ## Running locally
 
 The solution uses [Aspire](https://aspire.dev) to run the web app together with a SQL Server container and the Azurite storage emulator. You need the .NET 11 SDK, the [Aspire CLI](https://aspire.dev/get-started/install-cli/) and Docker Desktop (or Podman).
