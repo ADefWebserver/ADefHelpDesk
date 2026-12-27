@@ -254,3 +254,4 @@ h1, h2, h3, h4 { font-family: var(--dx-display); font-weight: 700; color: var(--
 .dx-input[readonly] { background: var(--dx-page); }
 .dx-footer a { text-decoration: none; }
 .dx-footer a:hover { text-decoration: underline; }
+a.dx-btn, a.dx-btn:hover { text-decoration: none; }

@@ -53,6 +53,29 @@
         return (text || '').replace(/\s+/g, ' ').trim().substring(0, 120);
     }
 
+    // Password, hidden, file, read-only and disabled fields are never filled in
+    function canFill(c) {
+        if (!c || !(c.tagName === 'INPUT' || c.tagName === 'TEXTAREA')) {
+            return false;
+        }
+        var type = (c.getAttribute('type') || 'text').toLowerCase();
+        return !(type === 'password' || type === 'hidden' || type === 'file' || c.readOnly || c.disabled);
+    }
+
+    // Buttons that submit or reset a form are never clicked. A button inside a form
+    // submits it unless it says otherwise, so the type the browser reports is checked too.
+    function canClick(c) {
+        if (!c || c.disabled) {
+            return false;
+        }
+        var written = (c.getAttribute('type') || '').toLowerCase();
+        if (written === 'submit' || written === 'reset' || written === 'image') {
+            return false;
+        }
+        var actual = (c.tagName === 'BUTTON' || c.tagName === 'INPUT') ? String(c.type || '').toLowerCase() : '';
+        return !((actual === 'submit' || actual === 'reset' || actual === 'image') && c.form);
+    }
+
     function clear() {
         Array.prototype.slice.call(document.querySelectorAll('.ng-highlight')).forEach(function (e) { e.classList.remove('ng-highlight'); });
         Array.prototype.slice.call(document.querySelectorAll('.ng-highlight-note')).forEach(function (e) { e.remove(); });
@@ -69,7 +92,13 @@
                     return h.textContent.replace(/\s+/g, ' ').trim().substring(0, 120);
                 }).filter(function (t) { return t.length > 0; }).slice(0, 40),
                 controls: marked().map(function (e) {
-                    return { id: e.getAttribute('data-ai-id'), kind: kind(e), label: label(e) };
+                    var item = { id: e.getAttribute('data-ai-id'), kind: kind(e), label: label(e) };
+                    var c = control(e);
+                    // Say so when a control can be pointed at but not used
+                    if ((item.kind === 'field' && !canFill(c)) || (item.kind === 'button' && !canClick(c))) {
+                        item.use = 'highlight only: the customer does this themselves';
+                    }
+                    return item;
                 }).slice(0, 80)
             };
         },
@@ -102,8 +131,7 @@
             if (!c || !(c.tagName === 'INPUT' || c.tagName === 'TEXTAREA')) {
                 return { ok: false, error: 'There is no marked field with that id on this page.' };
             }
-            var type = (c.getAttribute('type') || 'text').toLowerCase();
-            if (type === 'password' || type === 'hidden' || type === 'file' || c.readOnly || c.disabled) {
+            if (!canFill(c)) {
                 return { ok: false, error: 'That field cannot be filled in for the customer.' };
             }
             c.focus();
@@ -120,7 +148,7 @@
             if (!c || !(c.tagName === 'BUTTON' || c.tagName === 'A' || c.getAttribute('role') === 'button' || c.getAttribute('role') === 'menuitem' || c.tagName === 'LI')) {
                 return { ok: false, error: 'There is no marked button with that id on this page.' };
             }
-            if ((c.getAttribute('type') || '').toLowerCase() === 'submit' || c.disabled) {
+            if (!canClick(c)) {
                 return { ok: false, error: 'That button cannot be clicked for the customer.' };
             }
             c.click();

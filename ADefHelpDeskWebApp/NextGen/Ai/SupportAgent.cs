@@ -40,6 +40,9 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
     public sealed class SupportAgent : ISupportAgent
     {
         public const int MaxToolRounds = 6;
+
+        /// <summary>With screen help on, one request can need: search, read, outline, move, outline, fill, highlight.</summary>
+        public const int MaxToolRoundsWithScreenHelp = 10;
         public const int MaxSeconds = 90;
         public const int MaxPageChars = 20000;
         /// <summary>
@@ -176,7 +179,7 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
                 timeout.CancelAfter(TimeSpan.FromSeconds(MaxSeconds));
 
                 var client = await _clients.GetAsync(ct);
-                var result = await AiToolLoop.RunAsync(client, messages, tools, MaxToolRounds, MaxOutputTokens, OnToolCall, timeout.Token);
+                var result = await AiToolLoop.RunAsync(client, messages, tools, screenHelp ? MaxToolRoundsWithScreenHelp : MaxToolRounds, MaxOutputTokens, OnToolCall, timeout.Token);
 
                 var parsed = AiJson.Read<ReplyJson>(result.Text);
                 string answer = (parsed?.AnswerMarkdown ?? "").Trim();

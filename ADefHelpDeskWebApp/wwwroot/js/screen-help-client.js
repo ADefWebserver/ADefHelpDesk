@@ -23,6 +23,7 @@
     var marker = '#adhd-help=';
     var stopped = false;
     var bar = null;
+    var pushed = null;
 
     function loadPageTools(done) {
         if (window.adhdPageTools) {
@@ -37,8 +38,8 @@
 
         var style = document.createElement('style');
         style.textContent =
-            '.ng-highlight{outline:3px solid #ff9800 !important;outline-offset:3px;box-shadow:0 0 0 6px rgba(255,152,0,.3) !important}' +
-            '.ng-highlight-note{position:absolute;z-index:2147483646;background:#ff9800;color:#000;padding:4px 10px;border-radius:6px;font:13px sans-serif;max-width:280px}';
+            '.ng-highlight{outline:3px solid #1F4E8C !important;outline-offset:3px;box-shadow:0 0 0 6px rgba(31,78,140,.25) !important;border-radius:6px}' +
+            '.ng-highlight-note{position:absolute;z-index:2147483646;background:#1F4E8C;color:#fff;padding:6px 12px;border-radius:6px;font:600 14px sans-serif;max-width:280px}';
         document.head.appendChild(style);
     }
 
@@ -64,13 +65,16 @@
         }
         bar = document.createElement('div');
         bar.setAttribute('role', 'status');
-        bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;background:#1b6ec2;color:#fff;font:14px sans-serif;padding:8px 14px;display:flex;justify-content:space-between;align-items:center';
+        bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;box-sizing:border-box;min-height:44px;background:#1F4E8C;color:#fff;font:600 14px sans-serif;padding:6px 14px;display:flex;justify-content:space-between;align-items:center';
+        // Make room, so the bar does not cover the top of the page
+        pushed = document.body.style.marginTop;
+        document.body.style.marginTop = ((parseFloat(getComputedStyle(document.body).marginTop) || 0) + 44) + 'px';
         var text = document.createElement('span');
         text.textContent = (session.aiName || 'The assistant') + ' is helping you on this page';
         var stop = document.createElement('button');
         stop.type = 'button';
         stop.textContent = 'Stop';
-        stop.style.cssText = 'background:#fff;color:#1b6ec2;border:0;border-radius:4px;padding:4px 14px;cursor:pointer;font:14px sans-serif';
+        stop.style.cssText = 'background:#fff;color:#1F4E8C;border:0;border-radius:6px;min-height:32px;padding:4px 14px;cursor:pointer;font:600 14px sans-serif';
         stop.addEventListener('click', function () { end(session, true); });
         bar.appendChild(text);
         bar.appendChild(stop);
@@ -80,7 +84,11 @@
     function end(session, tellHelpDesk) {
         stopped = true;
         forget();
-        if (bar) { bar.remove(); bar = null; }
+        if (bar) {
+            bar.remove();
+            bar = null;
+            document.body.style.marginTop = pushed || '';
+        }
         if (window.adhdPageTools) { window.adhdPageTools.clear(); }
         if (tellHelpDesk && session) {
             call('stop', session, { method: 'POST' }).catch(function () { /* nothing */ });
@@ -88,9 +96,10 @@
     }
 
     var seen = {};
+    var generation = 0;   // a newer session replaces an older one in the same page
 
-    function loop(session) {
-        if (stopped) {
+    function loop(session, mine) {
+        if (stopped || mine !== generation) {
             return;
         }
         if (new Date(session.untilUtc).getTime() <= Date.now()) {
@@ -99,6 +108,9 @@
         }
 
         call('next', session, { method: 'GET' }).then(function (response) {
+            if (mine !== generation) {
+                return null;
+            }
             if (response.status === 403) {
                 // Ended, expired, or this site is no longer listed
                 end(session, false);
@@ -109,11 +121,11 @@
             }
             return response.json();
         }).then(function (command) {
-            if (stopped) {
+            if (stopped || mine !== generation) {
                 return;
             }
             if (!command || seen[command.commandId]) {
-                setTimeout(function () { loop(session); }, command ? 500 : 50);
+                setTimeout(function () { loop(session, mine); }, command ? 500 : 50);
                 return;
             }
             seen[command.commandId] = true;
@@ -122,17 +134,18 @@
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ commandId: command.commandId, result: result })
-            }).then(function () { loop(session); });
+            }).then(function () { loop(session, mine); });
         }).catch(function () {
             // The help desk could not be reached: try again in a while
-            setTimeout(function () { loop(session); }, 5000);
+            setTimeout(function () { loop(session, mine); }, 5000);
         });
     }
 
     function start(session) {
+        var mine = ++generation;
         loadPageTools(function () {
             showBar(session);
-            loop(session);
+            loop(session, mine);
         });
     }
 
@@ -169,6 +182,15 @@
             start(existing);
         }
     }
+
+    // The page was already open when the customer followed the link: only the part after
+    // the # changed, so the page did not load again
+    window.addEventListener('hashchange', function () {
+        if ((location.hash || '').indexOf(marker) >= 0) {
+            stopped = false;
+            begin();
+        }
+    });
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', begin);
