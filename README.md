@@ -13,7 +13,7 @@
 
 [Website](https://adefhelpdesk.com) · [Customer guide](ADefHelpDeskWebApp/wwwroot/help/customer-guide.md) · [Administrator guide](ADefHelpDeskWebApp/wwwroot/help/administrator-guide.md) · [Run it locally](#run-it-locally)
 
-<img src="ADefHelpDeskWebApp/wwwroot/help/images/customer-answer.png" width="820" alt="A customer asks how to reset a password. The AI assistant answers with numbered steps and shows the help page it used.">
+<img src="https://adefhelpdesk.com/uploads/help6/customer-answer.png" width="820" alt="A customer asks how to reset a password. The AI assistant answers with numbered steps and shows the help page it used.">
 
 </div>
 
@@ -32,8 +32,8 @@ The AI is optional. With it off, you have a complete ticket system with roles, t
 
 <table>
   <tr>
-    <td width="50%"><img src="ADefHelpDeskWebApp/wwwroot/help/images/admin-tickets.png" alt="The ticket list with status, priority and assigned team"></td>
-    <td width="50%"><img src="ADefHelpDeskWebApp/wwwroot/help/images/admin-proposals.png" alt="A suggested knowledgebase change, with the current and proposed page side by side"></td>
+    <td width="50%"><img src="https://adefhelpdesk.com/uploads/help6/admin-tickets.png" alt="The ticket list with status, priority and assigned team"></td>
+    <td width="50%"><img src="https://adefhelpdesk.com/uploads/help6/admin-proposals.png" alt="A suggested knowledgebase change, with the current and proposed page side by side"></td>
   </tr>
   <tr>
     <td align="center"><b>Every ticket in one place</b></td>
@@ -45,16 +45,21 @@ The AI is optional. With it off, you have a complete ticket system with roles, t
 
 | Guide | Video | What it covers |
 | --- | --- | --- |
-| [Customer guide](ADefHelpDeskWebApp/wwwroot/help/customer-guide.md) | [Watch](ADefHelpDeskWebApp/wwwroot/help/videos/ADefHelpDesk-Customer-Guide.mp4) | Ask for help, follow your tickets and reply to the support team |
-| [Administrator guide](ADefHelpDeskWebApp/wwwroot/help/administrator-guide.md) | [Watch](ADefHelpDeskWebApp/wwwroot/help/videos/ADefHelpDesk-Administrator-Guide.mp4) | Set up the help desk, work on tickets and run the AI assistant |
+| [Customer guide](ADefHelpDeskWebApp/wwwroot/help/customer-guide.md) | [Watch (5 min)](https://adefhelpdesk.com/ViewBlogPost/6) | Ask for help, follow your tickets and reply to the support team |
+| [Administrator guide](ADefHelpDeskWebApp/wwwroot/help/administrator-guide.md) | [Watch (9 min)](https://adefhelpdesk.com/ViewBlogPost/7) | Set up the help desk, work on tickets and run the AI assistant |
+| [Installing on your own server](Docs/Installing.md) | | Windows Server with IIS and SQL Server |
 | [Configuration](Docs/Configuration.md) | | Log storage, proxies, AI providers, MCP, screen help and test accounts |
 | [Upgrading](Docs/Upgrading.md) | | For existing sites: the steps and the breaking changes |
+| [API and integrations](Docs/Integrations.md) | | Call the REST API, with an example, and articles on connecting other programs |
+| [Data dictionary](Docs/DataDictionary.md) | | What each database table holds |
 
-Short on time? [Watch the 30-second overview](ADefHelpDeskWebApp/wwwroot/help/videos/ADefHelpDesk-Sizzle-Reel.mp4). The guides and their videos are also on every site, under **Help** in the top menu.
+Short on time? [Watch the 30-second overview](https://adefhelpdesk.com/ViewBlogPost/8). The guides and their videos are also on every site, under **Help** in the top menu.
 
 ## Deploy to Azure
 
 Select **Deploy to Azure** at the top of this page and fill in the form. The template creates the web app, the SQL database and the storage account for the logs. Then open your site **right away**: the wizard creates the database tables and your administrator account. Until that account exists, anyone who opens the site can create it.
+
+To use your own Windows server instead, see [Installing on your own server](Docs/Installing.md).
 
 ## Run it locally
 

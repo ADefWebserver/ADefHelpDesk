@@ -1,4 +1,5 @@
 ﻿using ADefHelpDeskWebApp.Controllers.InternalApi;
+using ADefHelpDeskWebApp.Classes;
 using ADefHelpDeskWebApp.Controllers;
 using ADefHelpDeskWebApp.Models;
 using ADefHelpDeskWebApp.NextGen;
@@ -197,6 +198,7 @@ public class PageTests(SqlServerFixture sql)
         {
             string html = await site.PageAsync(anonymous, "/help/" + guide);
             Assert.DoesNotContain(".md\"", html);
+            Assert.DoesNotContain(HelpGuides.PublicImages, html); // the site's own copies, not the public ones
 
             var images = Regex.Matches(html, "src=\"(help/images/[^\"]+)\"").Select(x => x.Groups[1].Value).Distinct().ToList();
             Assert.NotEmpty(images);

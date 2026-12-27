@@ -14,6 +14,7 @@ How to set up ADefHelpDesk, work on tickets and run the AI assistant.
 - [Tags](#tags)
 - [Application settings](#application-settings)
 - [Email](#email)
+- [Who gets an email](#who-gets-an-email)
 - [Knowledgebase](#knowledgebase)
 - [Turn on the AI assistant](#turn-on-the-ai-assistant)
 - [MCP and the API](#mcp-and-the-api)
@@ -31,17 +32,17 @@ How to set up ADefHelpDesk, work on tickets and run the AI assistant.
 
 ## Install
 
-You need a SQL Server database and storage for the logs: an Azure Storage account, or Azurite, the free emulator. The [README on GitHub](https://github.com/ADefWebserver/ADefHelpDesk#readme) covers deploying to Azure and links to the pages on configuration and upgrading.
+You need a SQL Server database and storage for the logs: an Azure Storage account, or Azurite, the free emulator. The [README on GitHub](https://github.com/ADefWebserver/ADefHelpDesk#readme) covers deploying to Azure and links to the pages on installing on your own Windows server, configuration and upgrading.
 
 Open the site after you deploy it. The wizard starts by itself.
 
 1. Enter the storage connection string and select **Continue**. If your host configuration already supplies it, the wizard skips this and shows **[Click Here To Continue]**.
 
-   ![The first step of the install wizard, for log storage](images/admin-install-storage.png)
+   ![The first step of the install wizard, for log storage](https://adefhelpdesk.com/uploads/help6/admin-install-storage.png)
 
 2. When the database is ready, create the administrator. Use an email address as the username. The password needs at least 12 characters.
 
-   ![The second step, creating the administrator account](images/admin-install-account.png)
+   ![The second step, creating the administrator account](https://adefhelpdesk.com/uploads/help6/admin-install-account.png)
 
 **Do this right after you deploy.** Until the administrator exists, anyone who opens the site can create it. To prevent that, set `Setup:Code` in the host configuration first. The wizard then asks for the code.
 
@@ -60,17 +61,24 @@ Open the site after you deploy it. The wizard starts by itself.
 
 Select **Existing Tickets**. You start with **My departments**: tickets assigned to your roles, and tickets assigned to nobody. Select **All tickets** to see the rest.
 
-![The ticket list showing all tickets](images/admin-tickets.png)
+![The ticket list showing all tickets](https://adefhelpdesk.com/uploads/help6/admin-tickets.png)
 
 Search by number or text. The boxes under the column titles and the tags on the right narrow the list further. Select **Search** to apply them and **Clear** to remove them.
+
+- Text is looked for in the ticket's title, not in its comments.
+- A date in **Due** or **Created** shows tickets from that day on.
+- If you tick several tags, you see tickets with any of them.
+- Select a column title to sort. Your last search is remembered.
 
 ### Update a ticket
 
 Select the ticket number. On the **Info** tab you can change the status, priority, assigned role, due date and estimates. The **Tags** tab inside it sorts the ticket by topic. Select **Save** when you are done.
 
-![A ticket opened by staff, with fields that can be changed](images/admin-ticket-info.png)
+![A ticket opened by staff, with fields that can be changed](https://adefhelpdesk.com/uploads/help6/admin-ticket-info.png)
 
 When you assign a ticket to another role, the members of that role get an email.
+
+To change who the ticket is for, select **[Clear User]**, then **[Set User]** to choose an account, or type a name and email address. For an account, emails go to the address in its profile.
 
 **Delete** removes the ticket for good. To keep the history, set the status to **Resolved** or **Cancelled** instead.
 
@@ -78,13 +86,15 @@ When you assign a ticket to another role, the members of that role get an email.
 
 The **Comments** tab holds the conversation. Select **Add** to write one.
 
-![The Comments tab as staff see it](images/admin-ticket-comments.png)
+![The Comments tab as staff see it](https://adefhelpdesk.com/uploads/help6/admin-ticket-comments.png)
 
-![A new comment, with the Visible to requester box and two save buttons](images/admin-ticket-reply.png)
+![A new comment, with the Visible to requester box and two save buttons](https://adefhelpdesk.com/uploads/help6/admin-ticket-reply.png)
 
 - **Visible to requester** is ticked for you. Clear it to write a note only staff can see.
 - **Save** stores the comment without an email.
-- **Save and Email** also emails the customer.
+- **Save and Email** also emails the customer. A note that only staff can see is never sent.
+- Open a comment to correct it, or select **Delete** in it to remove it.
+- An email added as an `.eml` file is shown in the comment, with its attachments.
 
 ### Work and Logs
 
@@ -95,7 +105,7 @@ The **Comments** tab holds the conversation. Select **Add** to write one.
 
 Select the logo to open the home page. Select **[Clear User]**, then **[Set User]** to choose the customer, or type their name and email address. The **Ticket Details** tab sets the status, role and estimates.
 
-![The Ticket Details tab of the new ticket form](images/admin-new-ticket.png)
+![The Ticket Details tab of the new ticket form](https://adefhelpdesk.com/uploads/help6/admin-new-ticket.png)
 
 While the AI assistant is on, the home page shows the question box to everyone, so this form is not available there.
 
@@ -103,18 +113,18 @@ While the AI assistant is on, the home page shows the question box to everyone, 
 
 A ticket marked **AI follows up** started as a conversation the AI could not finish. Open it and select the **AI** tab. It shows what the customer was told and how the AI searched.
 
-![The AI tab with the conversation the customer had](images/admin-ai-tab.png)
+![The AI tab with the conversation the customer had](https://adefhelpdesk.com/uploads/help6/admin-ai-tab.png)
 
 1. Under **Teach the AI**, write what the answer is. Plain notes are enough, and customers never see them. You can attach up to 5 files.
 2. Select **Send to AI**. It writes an email to the customer, and suggests a change to the knowledgebase if that would help next time.
 3. Read the email and correct it if needed. Choose whether it is sent as the AI or as you, and whether the ticket is resolved.
 4. Select **Send**. Nothing is sent before that.
 
-![The email the AI wrote, ready to check and send](images/admin-ai-draft.png)
+![The email the AI wrote, ready to check and send](https://adefhelpdesk.com/uploads/help6/admin-ai-draft.png)
 
 Suggested changes wait under **Proposals**. You see the page now and the page as proposed. Select **Apply**, **Edit first** or **Reject**.
 
-![A proposal with the current page and the proposed page side by side](images/admin-proposals.png)
+![A proposal with the current page and the proposed page side by side](https://adefhelpdesk.com/uploads/help6/admin-proposals.png)
 
 Applying needs a Super Administrator, or a member of a role with **Can approve knowledgebase changes**.
 
@@ -122,20 +132,21 @@ Applying needs a Super Administrator, or a member of a role with **Can approve k
 
 Open **Administration**, then **User Manager**.
 
-![The User Manager list](images/admin-users.png)
+![The User Manager list](https://adefhelpdesk.com/uploads/help6/admin-users.png)
 
 - Select **Add User** to create an account, or the pencil to edit one. Use an email address as the username.
+- A username can't be changed later. You can't delete your own account.
 - To reset a password, type a new one in the **Password** box and save.
 - On the **Roles** tab, choose a role and select **Add Role**. This makes the person staff.
 - Tick **Is SuperUser** only for people who run the help desk.
 
-![The Roles tab of a user](images/admin-user-roles.png)
+![The Roles tab of a user](https://adefhelpdesk.com/uploads/help6/admin-user-roles.png)
 
 ## Roles
 
 A role is a team that receives tickets. Open **Administration**, then **Roles**.
 
-![Two roles with the description of the tickets they receive](images/admin-roles.png)
+![Two roles with the description of the tickets they receive](https://adefhelpdesk.com/uploads/help6/admin-roles.png)
 
 - **Which tickets go here** tells the AI which team should get a ticket. Write it in plain language.
 - **Suggest replies on comments** lets the AI suggest a reply when a customer comments.
@@ -144,49 +155,67 @@ A role is a team that receives tickets. Open **Administration**, then **Roles**.
 
 Select **Save** on each role you change. If two descriptions overlap, **Check for conflicts** has the AI compare them and suggest better wording. Nothing changes until you save the last step.
 
+Before you delete a role, give its tickets to another role and remove it from its members in **User Manager**. A role with members can't be deleted, and neither can the catch-all role.
+
 ## Tags
 
 Tags sort tickets by topic. Open **Administration**, then **Tags**.
 
-![The tag tree with the tag Printer selected for editing](images/admin-tags.png)
+![The tag tree with the tag Printer selected for editing](https://adefhelpdesk.com/uploads/help6/admin-tags.png)
 
 Select a tag to edit it, or **New** to add one. **Node Parent** puts it under another tag.
 
 - **Selectable** lets people tick it. Turn it off for headings.
 - **Requester Visible** shows it to customers. Turn it off for tags only staff use.
 
+Tags can be nested as deep as you like. Moving a tag keeps it on its tickets. Deleting a tag takes it off its tickets, and the tags under it move up one level.
+
 ## Application settings
 
 Open **Administration**, then **Application Settings**.
 
-![The Application Settings page](images/admin-app-settings.png)
+![The Application Settings page](https://adefhelpdesk.com/uploads/help6/admin-app-settings.png)
 
 | Setting | What it does |
 | --- | --- |
-| File Storage Type | Keeps uploaded files in a folder on the server or in Azure Storage |
+| Application Name | The name of your help desk |
+| File Storage Type | Keeps uploaded files in a folder on the server or in Azure Storage. The site needs permission to read and write in the folder. |
 | File Upload Permission | Who may add files: everyone, registered users or staff only |
 | Allow User Registration | Shows **Register** so people can create their own account |
 | Verified Registration | Emails a code that is asked for at the first login. Set up email first. |
 | Google and Microsoft Client ID and Secret | Adds those sign-in buttons. Hold the pointer over the **i** for setup steps. |
+| Application GUID | Identifies this help desk to programs that use [the API](#mcp-and-the-api). It can't be changed. |
 
 ## Email
 
 Open **Administration**, then **Email**.
 
-![The Email Administration page](images/admin-email.png)
+![The Email Administration page](https://adefhelpdesk.com/uploads/help6/admin-email.png)
 
 1. Enter the SMTP server and port, such as `smtp.example.com:587`.
 2. Choose the authentication. **Basic** and **NTLM** ask for a username and password.
 3. Enter the address emails come from.
-4. Select **Send Test Email**. If it doesn't arrive, look in [System Logs](#logs-and-reports).
+4. Select **Send Test Email**. It goes to the address in step 3. If it doesn't arrive, look in [System Logs](#logs-and-reports).
 
 Also fill in **Site address** under **Next Generation App**, even if you don't use the AI. Links in emails use it.
+
+### Who gets an email
+
+| When | Who |
+| --- | --- |
+| A ticket is created with a role | The members of the role, and the customer |
+| A ticket is created without a role | The Super Administrators, and the customer |
+| A ticket is given to another role | The members of the new role |
+| The customer adds a comment | The members of the ticket's role |
+| Staff select **Save and Email** | The customer |
+
+If the role has no members, the Super Administrators get the email instead. Staff don't get an email about their own change. Tickets that the AI handles have their own emails.
 
 ## Knowledgebase
 
 The AI answers customers only from pages marked **Customer**. Select **Knowledgebase** in the top menu, then **+ New page**.
 
-![Editing a knowledgebase page with a preview under it](images/admin-kb.png)
+![Editing a knowledgebase page with a preview under it](https://adefhelpdesk.com/uploads/help6/admin-kb.png)
 
 - **Path** is the folder and page name, such as `Email/Reset-your-password`.
 - **Who can read it**: **Customer** pages are used in answers to customers. **Internal** pages are for staff.
@@ -201,7 +230,7 @@ Never put passwords or private details on a **Customer** page.
 
 Open **Administration**, then **Next Generation App**. The list at the top shows what is still missing. **Fix** takes you to the right page.
 
-![The Next Generation App page with every check passed](images/admin-ai-settings.png)
+![The Next Generation App page with every check passed](https://adefhelpdesk.com/uploads/help6/admin-ai-settings.png)
 
 1. Choose a **Provider** and **Model**, enter the **API key**, and select **Save**. For another service that speaks the OpenAI API, choose OpenAI and fill in **Endpoint**.
 2. Select **Test connection**.
@@ -228,21 +257,21 @@ Other settings on this page:
 
 **MCP** lets AI apps use the help desk. Turn on **Customer MCP** or **Administrator MCP** under **Next Generation App**. Each person then creates a token under **MCP Tokens**.
 
-![The MCP Tokens page for a Super Administrator](images/admin-tokens.png)
+![The MCP Tokens page for a Super Administrator](https://adefhelpdesk.com/uploads/help6/admin-tokens.png)
 
 Use **Administrator tools** for everyday ticket work. **Administrator and management tools** can also change users, roles and settings. Don't use that kind for an app that reads tickets, because customers write the ticket text and could try to give the app instructions.
 
 **The API** lets other programs work with tickets and users. Open **API Security** and select **Add**.
 
-![Adding an API account](images/admin-api.png)
+![Adding an API account](https://adefhelpdesk.com/uploads/help6/admin-api.png)
 
-Set a password of at least 16 characters and copy it, because it can't be shown later. Choose only the permissions the program needs under **API Permissions**, and tick **Active**. The **Connection Information** tab has the address and Application GUID. The API reference is on your site at `/scalar/v1`.
+Set a password of at least 16 characters and copy it, because it can't be shown later. Choose only the permissions the program needs under **API Permissions**, and tick **Active**. The **Connection Information** tab has the address and Application GUID. The API reference is on your site at `/scalar/v1`. The [README on GitHub](https://github.com/ADefWebserver/ADefHelpDesk#guides-and-videos) links to an example and to articles on connecting other programs.
 
 ## System files
 
 **System Files** holds the text of the emails, the terms of use and the privacy statement. Select a file to view it. To change one, edit a copy on your computer and upload it with the same name.
 
-![The list of system files](images/admin-files.png)
+![The list of system files](https://adefhelpdesk.com/uploads/help6/admin-files.png)
 
 Keep the words in square brackets in the email files, such as `[strFullName]`. They are replaced when the email is sent. Keep a copy of your files: an upgrade can replace them.
 
@@ -250,11 +279,18 @@ Keep the words in square brackets in the email files, such as `[strFullName]`. T
 
 **System Logs** shows emails sent, errors and API account changes. Filter by date, type or text.
 
-![System Logs with sent emails](images/admin-logs.png)
+| Types that start with | What they record |
+| --- | --- |
+| Email | Emails that were sent, and those that failed |
+| File | Files that were deleted, or couldn't be read or written |
+| Task | Tickets that couldn't be created, read, changed or deleted, and deleted comments |
+| WebAPI Account | API accounts that were created, changed or deleted |
+
+![System Logs with sent emails](https://adefhelpdesk.com/uploads/help6/admin-logs.png)
 
 **Reports**, in the top menu, counts tickets, users, tags and roles, and shows tickets by status and by role.
 
-![The Reports page with two charts](images/admin-reports.png)
+![The Reports page with two charts](https://adefhelpdesk.com/uploads/help6/admin-reports.png)
 
 ## Problems and fixes
 
