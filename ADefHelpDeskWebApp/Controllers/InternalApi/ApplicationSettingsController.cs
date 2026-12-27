@@ -59,19 +59,16 @@ namespace ADefHelpDeskWebApp.Controllers
             // This will be used if the Administrator does not set a Files directory
             _hostEnvironment = hostEnvironment;
 
-            // Set WebRootPath to wwwroot\Files directory
-            _DefaultFilesPath =
-                System.IO.Path.Combine(
-                    Directory.GetCurrentDirectory(),
-                    @"wwwroot\Files");
-
-            // Create wwwroot\Files directory if needed
-            if (!Directory.Exists(_DefaultFilesPath))
-            {
-                DirectoryInfo di =
-                    Directory.CreateDirectory(_DefaultFilesPath);
-            }
+            _DefaultFilesPath = DefaultFilesPath(hostEnvironment);
+            Directory.CreateDirectory(_DefaultFilesPath);
         }
+
+        /// <summary>
+        /// Outside wwwroot, so that the web server never gives out an uploaded file by itself.
+        /// Attachments keep the full path they were saved with, so older files stay available.
+        /// </summary>
+        public static string DefaultFilesPath(IWebHostEnvironment environment) =>
+            System.IO.Path.Combine(environment.ContentRootPath, "App_Data", "Files");
 
         // api/ApplicationSettings/GetTermsOfUse
 

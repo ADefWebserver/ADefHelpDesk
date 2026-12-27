@@ -169,7 +169,20 @@ else
         }
 
         string strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
-        string version = UpgradeGate.DatabaseVersion(strDefaultConnection);
+        string version;
+
+        try
+        {
+            version = UpgradeGate.DatabaseVersion(strDefaultConnection);
+        }
+        catch (Exception)
+        {
+            // An error is not the same as a first install: nothing starts by itself
+            ErrorMessage = "The database is not available. Please try again in a minute.";
+            Stage = "Failed";
+            StateHasChanged();
+            return;
+        }
 
         // A first install has no version yet, and no logs to copy
         IsInstall = (version == "00.00.00");

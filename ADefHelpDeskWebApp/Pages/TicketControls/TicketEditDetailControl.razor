@@ -32,6 +32,8 @@
 @inject NavigationManager NavigationManager
 @inject DialogService DialogService
 @inject IFileReaderService fileReaderService
+@inject ADefHelpDeskWebApp.Classes.AnonymousLimiter _AnonymousLimiter
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState _ScreenHelpState
 @inject IJSRuntime CurrentJSRuntime
 <div style="height: 300px;max-height: 90%">
     @if (@Message != "")
@@ -182,7 +184,6 @@
 
     IFormFile FormFile;
     ElementReference inputElement;
-    MemoryStream FileMemoryStream;
     public string FileUploadPermission = "";
     DateTime? StartTime = null;
     DateTime? StopTime = null;
@@ -343,6 +344,19 @@
             //Add existing Task Detail
             SelectedTask.colDTOTaskDetail.Add(SelectedTaskDetail);
 
+            // Every comment sends email. A visitor who is not signed in can only add some an hour.
+            bool IsAnonymous = !CurrentUser.Identity.IsAuthenticated;
+            string ClientIp = _ScreenHelpState.Client?.IpAddress;
+            int intTaskId = SelectedTask.taskId ?? -1;
+
+            if (IsAnonymous && !_AnonymousLimiter.TryComment(ClientIp, intTaskId))
+            {
+                Message = "Too many comments were added from this address or to this ticket. Please log in, or try again in an hour.";
+                showWaitGraphic = false;
+                StateHasChanged();
+                return;
+            }
+
             // Call the service
             var result = _UploadTaskController.InsertUpdateTaskDetailMethod(
                 strDefaultConnection, CurrentHostLocation, _IWebHostEnvironment.ContentRootPath,
@@ -352,6 +366,11 @@
             // Was update successful?
             if (!result.isSuccess)
             {
+                if (IsAnonymous)
+                {
+                    _AnonymousLimiter.UndoComment(ClientIp, intTaskId);
+                }
+
                 Message = result.message;
                 showWaitGraphic = false;
                 StateHasChanged();
@@ -430,9 +449,7 @@
 
         if (files.Count() > 0)
         {
-            var fileInfo = await files.FirstOrDefault().ReadFileInfoAsync();
-            FileMemoryStream = await files.FirstOrDefault().CreateMemoryStreamAsync();
-            FormFile = new FormFile(FileMemoryStream, 0, fileInfo.Size, fileInfo.Name, fileInfo.Name);
+            FormFile = await ADefHelpDeskWebApp.Classes.UploadReader.ReadAsync(files.First());
         }
     }
  }

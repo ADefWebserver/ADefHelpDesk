@@ -278,14 +278,14 @@ namespace AdefHelpDeskBase.Controllers
                 // Send the user the verification email
                 string strFullName = $"{paramFirstName} {paramLastName}";
 
-                string strCurrentHostLocation = BaseWebAddress;
+                string strCurrentHostLocation = SiteAddress.ForLinks(_DefaultConnection, BaseWebAddress);
 
                 // Get file and make replacements
                 string strEmailContents = System.IO.File.ReadAllText(_hostEnvironment.ContentRootPath + $@"\SystemFiles\Email-UserVerification.txt");
-                strEmailContents = strEmailContents.Replace("[strFullName]", strFullName);
-                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", strCurrentHostLocation);
-                strEmailContents = strEmailContents.Replace("[paramUserName]", paramUserName);
-                strEmailContents = strEmailContents.Replace("[strVerifyCode]", strVerifyCode);
+                strEmailContents = strEmailContents.Replace("[strFullName]", System.Net.WebUtility.HtmlEncode(strFullName));
+                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", System.Net.WebUtility.HtmlEncode(strCurrentHostLocation));
+                strEmailContents = strEmailContents.Replace("[paramUserName]", System.Net.WebUtility.HtmlEncode(paramUserName));
+                strEmailContents = strEmailContents.Replace("[strVerifyCode]", System.Net.WebUtility.HtmlEncode(strVerifyCode));
 
                 // Send Email                
                 // Async is turned off because we may have verified registration but the email server may not be working

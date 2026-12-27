@@ -93,7 +93,7 @@ namespace AdefHelpDeskBase.Controllers
 
                     // Sign the User in
                     var SignInResult = _signInManager.PasswordSignInAsync(
-                        paramUserName, paramPassword, false, lockoutOnFailure: false).Result;
+                        paramUserName, paramPassword, false, lockoutOnFailure: true).Result;
 
                     if (!SignInResult.Succeeded)
                     {

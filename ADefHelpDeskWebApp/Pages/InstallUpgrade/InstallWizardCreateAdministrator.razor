@@ -65,6 +65,17 @@
                 <input type="password" id="Password" class="form-control" @bind="strAdministratorPassword" />
             </td>
         </tr>
+        @if (SetupCodeNeeded)
+        {
+            <tr>
+                <td>
+                    <label for="SetupCode" class="control-label" style="font-weight: bold">Setup code: </label>
+                </td>
+                <td>
+                    <input type="password" id="SetupCode" class="form-control" autocomplete="off" @bind="strSetupCode" />
+                </td>
+            </tr>
+        }
         <tr>
             <td>
                 <button type="button" label="Create Administrator"
@@ -99,6 +110,13 @@
     string strAdministratorLastName = "";
     string strAdministratorEmail = "";
     string strAdministratorPassword = "";
+    string strSetupCode = "";
+
+    // Optional: when Setup:Code is set in configuration, only someone who knows it can create the administrator
+    bool SetupCodeNeeded => !string.IsNullOrWhiteSpace(_configuration["Setup:Code"]);
+
+    // Two visitors who submit the form at the same time: the second one is refused
+    static readonly System.Threading.SemaphoreSlim OneAtATime = new(1, 1);
 
     protected override async Task OnInitializedAsync()
     {
@@ -106,22 +124,43 @@
         // Get database conection string
         strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
 
-        var AdminExists = await Task.Run(() => AdminExistsAsync());
-
-        if (AdminExists)
-        {
-            ErrorMessage = "Administrator Already Exists";
-            return;
-        }
-
         _RegisterController = (RegisterController)ScopedServices.GetService(typeof(RegisterController));
+
+        try
+        {
+            if (await AdminExistsAsync())
+            {
+                ErrorMessage = "Administrator Already Exists";
+            }
+        }
+        catch (Exception)
+        {
+            ErrorMessage = "The database is not available. Please try again in a minute.";
+        }
     }
 
-    private async void CreateAdministrator()
+    private async Task CreateAdministrator()
     {
+        await OneAtATime.WaitAsync();
+
         try
         {
             ErrorMessage = "";
+
+            // Checked again here: the form may have been open for a while. An error stops the work.
+            if (await AdminExistsAsync())
+            {
+                ErrorMessage = "Administrator Already Exists";
+                return;
+            }
+
+            if (SetupCodeNeeded && !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
+                System.Text.Encoding.UTF8.GetBytes(strSetupCode.Trim()),
+                System.Text.Encoding.UTF8.GetBytes(_configuration["Setup:Code"].Trim())))
+            {
+                ErrorMessage = "The setup code is not correct. It is the Setup:Code value in this site's configuration.";
+                return;
+            }
 
             // Create the user
             RegisterDTO objRegister = new RegisterDTO();
@@ -169,6 +208,9 @@
             // Update the created user to be a SuperUser
             DTOStatus objDTOStatus = MakeUserASuperUser(objRegister.userName);
 
+            SecurityLog.Write(strDefaultConnection, SecurityLog.UserCreated, objRegister.userName,
+                $"First Super Administrator created by the install wizard: {objRegister.userName}");
+
             try
             {
                 CreateDefaultFolder();
@@ -195,40 +237,18 @@
             StateHasChanged();
             return;
         }
+        finally
+        {
+            OneAtATime.Release();
+        }
     }
 
-    public bool AdminExistsAsync()
+    // Errors go to the caller: an error is not the same as "there is no administrator"
+    public async Task<bool> AdminExistsAsync()
     {
-        bool result = false;
-
-        var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-        optionsBuilder.UseSqlServer(strDefaultConnection);
-
-        using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-        {
-            try
-            {
-                // Get the user
-                var objUser = (from user in context.AdefHelpDeskUsers
-                               where user.IsSuperUser == true
-                               select user).FirstOrDefault();
-
-                if (objUser != null)
-                {
-                    result = true;
-                }
-                else
-                {
-                    result = false;
-                }
-            }
-            catch
-            {
-                result = false;
-            }
-        }
-
-        return result;
+        var options = new DbContextOptionsBuilder<ADefHelpDeskContext>().UseSqlServer(strDefaultConnection).Options;
+        using var context = new ADefHelpDeskContext(options);
+        return await context.AdefHelpDeskUsers.AnyAsync(x => x.IsSuperUser);
     }
 
     private DTOStatus MakeUserASuperUser(string UserName)
@@ -273,25 +293,8 @@
 
     private void CreateDefaultFolder()
     {
-        // Set WebRootPath to wwwroot\Files directory
-        _HostEnvironment.WebRootPath =
-            System.IO.Path.Combine(
-                Directory.GetCurrentDirectory(),
-                @"wwwroot");
-
-        // We need to create a Files directory if none exists
-        // This will be used if the Administrator does not set a Files directory
-        // Set WebRootPath to wwwroot\Files directory
-        _DefaultFilesPath =
-            System.IO.Path.Combine(
-                Directory.GetCurrentDirectory(),
-                @"wwwroot\Files");
-
-        // Create wwwroot\Files directory if needed
-        if (!Directory.Exists(_DefaultFilesPath))
-        {
-            DirectoryInfo di =
-                Directory.CreateDirectory(_DefaultFilesPath);
-        }
+        // Used if the Administrator does not set a Files directory
+        _DefaultFilesPath = ApplicationSettingsController.DefaultFilesPath(_HostEnvironment);
+        Directory.CreateDirectory(_DefaultFilesPath);
     }
 }

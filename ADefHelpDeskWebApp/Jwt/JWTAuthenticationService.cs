@@ -47,16 +47,11 @@ namespace ADefHelpDeskWebApp.Jwt
         
         public void APISecurityCheck(IEnumerable<Claim> claims, string ControllerMethod)
         {
-            var claim = claims.Where(x => x.Type == ControllerMethod).FirstOrDefault();
+            // The token only says who is calling. What the account may do is read from the database, as it is now.
+            bool allowed = int.TryParse(claims.FirstOrDefault(x => x.Type == "Id")?.Value, out int id)
+                && apiSecurityController.HasPermission(id, ControllerMethod);
 
-            if (claim != null)
-            {
-                if(claim.Value.ToLower() == "false")
-                {
-                    throw new Exception($"Permission to execute method {ControllerMethod} is not allowed");
-                }
-            }
-            else
+            if (!allowed)
             {
                 throw new Exception($"Permission to execute method {ControllerMethod} is not allowed");
             }

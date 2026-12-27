@@ -99,7 +99,7 @@ namespace AdefHelpDeskBase.Controllers
                 return Task.FromResult(objDTOStatus);
             }
 
-            return CreateUserMethod(DTOUser, _hostEnvironment, _userManager, _signInManager, GetConnectionString(), BaseWebAddress);
+            return CreateUserMethod(DTOUser, _hostEnvironment, _userManager, _signInManager, GetConnectionString(), BaseWebAddress, CurrentUserName);
         }
         #endregion
 
@@ -164,7 +164,7 @@ namespace AdefHelpDeskBase.Controllers
                 objDTOUser.email = Result.Email;
                 objDTOUser.password = ""; // Never send to UI - also no longer used
                 objDTOUser.riapassword = ""; // Never send to UI 
-                objDTOUser.verificationCode = Result.VerificationCode;
+                objDTOUser.verificationCode = ""; // Never send to UI
 
                 objDTOUser.userRoles = new List<RoleDTO>();
 
@@ -243,9 +243,9 @@ namespace AdefHelpDeskBase.Controllers
                     objDTOUser.lastName = item.LastName;
                     objDTOUser.isSuperUser = item.IsSuperUser;
                     objDTOUser.email = item.Email;
-                    objDTOUser.password = item.Password;
-                    objDTOUser.riapassword = item.Riapassword;
-                    objDTOUser.verificationCode = item.VerificationCode;
+                    objDTOUser.password = ""; // Never returned
+                    objDTOUser.riapassword = "";
+                    objDTOUser.verificationCode = "";
 
                     objDTOUser.userRoles = new List<RoleDTO>();
 
@@ -275,7 +275,8 @@ namespace AdefHelpDeskBase.Controllers
         #endregion
 
         #region public static DTOStatus UpdateUser(int id, DTOUser DTOUser, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser)
-        public static DTOStatus UpdateUser(int id, DTOUser DTOUser, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser)
+        // allowPrivilegeChanges: false for the external API, which may not touch a Super Administrator, the flag or the roles
+        public static DTOStatus UpdateUser(int id, DTOUser DTOUser, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser, bool allowPrivilegeChanges = true)
         {
             // Status to return
             DTOStatus objDTOStatus = new DTOStatus();
@@ -324,6 +325,17 @@ namespace AdefHelpDeskBase.Controllers
                     return objDTOStatus;
                 }
 
+                // The id decides who is updated. A user name from the caller is never used to find a login.
+                DTOUser.userName = objDTOUser.Username;
+                DTOUser.userId = objDTOUser.UserId;
+
+                if (!allowPrivilegeChanges && objDTOUser.IsSuperUser)
+                {
+                    objDTOStatus.StatusMessage = "A Super Administrator cannot be changed through the API.";
+                    objDTOStatus.Success = false;
+                    return objDTOStatus;
+                }
+
                 // Check the Email
                 var objAdefHelpDeskEmail = (from AdefHelpDeskUsers in context.AdefHelpDeskUsers
                                             where AdefHelpDeskUsers.Email.ToLower() == DTOUser.email.ToLower()
@@ -347,7 +359,7 @@ namespace AdefHelpDeskBase.Controllers
                     objDTOUser.VerificationCode = null; // Admin updating user always clears verification code
 
                     // Cannot change your own IsSuperUser status
-                    if (objDTOUser.Username != strCurrentUser)
+                    if (allowPrivilegeChanges && objDTOUser.Username != strCurrentUser)
                     {
                         objDTOUser.IsSuperUser = DTOUser.isSuperUser;
                     }
@@ -361,27 +373,36 @@ namespace AdefHelpDeskBase.Controllers
                     return objDTOStatus;
                 }
 
-                // Delete all roles -- so we can add the new ones
-                foreach (var itemRole in objDTOUser.AdefHelpDeskUserRoles)
+                if (allowPrivilegeChanges)
                 {
-                    var objUserRole = context.AdefHelpDeskUserRoles.SingleOrDefault(x => x.UserRoleId == itemRole.UserRoleId);
-                    context.AdefHelpDeskUserRoles.Remove(objUserRole);
+                    // Delete all roles -- so we can add the new ones
+                    foreach (var itemRole in objDTOUser.AdefHelpDeskUserRoles)
+                    {
+                        var objUserRole = context.AdefHelpDeskUserRoles.SingleOrDefault(x => x.UserRoleId == itemRole.UserRoleId);
+                        context.AdefHelpDeskUserRoles.Remove(objUserRole);
+                    }
+
+                    context.SaveChanges();
+
+                    // Add the Roles for the user
+                    foreach (var itemRole in DTOUser.userRoles ?? new List<RoleDTO>())
+                    {
+                        AdefHelpDeskUserRoles objRoleDTO = new AdefHelpDeskUserRoles();
+
+                        objRoleDTO.RoleId = itemRole.iD;
+                        objRoleDTO.UserId = DTOUser.userId;
+
+                        context.AdefHelpDeskUserRoles.Add(objRoleDTO);
+                    }
+
+                    context.SaveChanges();
                 }
 
-                context.SaveChanges();
-
-                // Add the Roles for the user
-                foreach (var itemRole in DTOUser.userRoles)
-                {
-                    AdefHelpDeskUserRoles objRoleDTO = new AdefHelpDeskUserRoles();
-
-                    objRoleDTO.RoleId = itemRole.iD;
-                    objRoleDTO.UserId = DTOUser.userId;
-
-                    context.AdefHelpDeskUserRoles.Add(objRoleDTO);
-                }
-
-                context.SaveChanges();
+                string strRoles = allowPrivilegeChanges
+                    ? string.Join(",", (DTOUser.userRoles ?? new List<RoleDTO>()).Select(x => x.iD))
+                    : "not changed";
+                SecurityLog.Write(ConnectionString, SecurityLog.UserChanged, strCurrentUser,
+                    $"User {objDTOUser.Username} (id {id}) changed by {strCurrentUser}. SuperUser={objDTOUser.IsSuperUser}; roles={strRoles}");
             }
 
             #region Migrate User (if needed)
@@ -466,6 +487,9 @@ namespace AdefHelpDeskBase.Controllers
                         objDTOStatus.Success = false;
                         return objDTOStatus;
                     }
+
+                    SecurityLog.Write(ConnectionString, SecurityLog.PasswordChanged, strCurrentUser,
+                        $"Password of {DTOUser.userName} (id {id}) reset by {strCurrentUser}");
                 }
                 catch (Exception ex)
                 {
@@ -483,7 +507,7 @@ namespace AdefHelpDeskBase.Controllers
         #endregion
 
         #region public static DTOStatus CreateUserMethod(DTOUser DTOUser, IHostingEnvironment _hostEnvironment, UserManager<ApplicationUser> _userManager, SignInManager<ApplicationUser> _signInManager, string ConnectionString, string CurrentHostLocation)
-        public async Task<DTOStatus> CreateUserMethod(DTOUser DTOUser, IWebHostEnvironment _hostEnvironment, UserManager<ApplicationUser> _userManager, SignInManager<ApplicationUser> _signInManager, string ConnectionString, string CurrentHostLocation)
+        public async Task<DTOStatus> CreateUserMethod(DTOUser DTOUser, IWebHostEnvironment _hostEnvironment, UserManager<ApplicationUser> _userManager, SignInManager<ApplicationUser> _signInManager, string ConnectionString, string CurrentHostLocation, string strCurrentUser = "")
         {
             // Status to return
             DTOStatus objDTOStatus = new DTOStatus();
@@ -569,7 +593,7 @@ namespace AdefHelpDeskBase.Controllers
 
                     // Add the Roles for the user
                     int UserId = objDTOUser.UserId;
-                    foreach (var itemRole in DTOUser.userRoles)
+                    foreach (var itemRole in DTOUser.userRoles ?? new List<RoleDTO>())
                     {
                         AdefHelpDeskUserRoles objRoleDTO = new AdefHelpDeskUserRoles();
 
@@ -580,6 +604,10 @@ namespace AdefHelpDeskBase.Controllers
                     }
 
                     context.SaveChanges();
+
+                    SecurityLog.Write(ConnectionString, SecurityLog.UserCreated, strCurrentUser,
+                        $"User {objDTOUser.Username} (id {UserId}) created by {strCurrentUser}. SuperUser={objDTOUser.IsSuperUser}; "
+                        + $"roles={string.Join(",", (DTOUser.userRoles ?? new List<RoleDTO>()).Select(x => x.iD))}");
                 }
             }
             catch (Exception ex)
@@ -639,6 +667,9 @@ namespace AdefHelpDeskBase.Controllers
 
                 // Delete the User in UserManager              
                 _userManager.DeleteAsync(objUser);
+
+                SecurityLog.Write(ConnectionString, SecurityLog.UserDeleted, strCurrentUser,
+                    $"User {objDTOUser.Username} (id {id}) deleted by {strCurrentUser}. SuperUser={objDTOUser.IsSuperUser}");
             }
 
             return "";

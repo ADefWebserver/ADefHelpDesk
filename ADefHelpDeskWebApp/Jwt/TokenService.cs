@@ -15,6 +15,9 @@ namespace ADefHelpDeskWebApp.Jwt
 {
     public class TokenService
     {
+        public const string Issuer = "ADefHelpDesk";
+        public const string Audience = "ADefHelpDesk.Api";
+
         private IConfiguration _configuration { get; set; }
 
         public TokenService(IConfiguration configuration)
@@ -35,7 +38,7 @@ namespace ADefHelpDeskWebApp.Jwt
 
         private async Task<SecurityTokenDescriptor> GetTokenDescriptor(ApiSecurityDTO paramApiSecurityDTO)
         {
-            const int expiringHours = 24;
+            const int expiringHours = 1;
 
             byte[] securityKey = await Task.Run(() => Encoding.UTF8.GetBytes(ApiSecurityController.GetAPIEncryptionKeyKey(GetConnectionString())));
             var symmetricSecurityKey = new SymmetricSecurityKey(securityKey);
@@ -58,6 +61,8 @@ namespace ADefHelpDeskWebApp.Jwt
 
             var tokenDescriptor = new SecurityTokenDescriptor
             {
+                Issuer = Issuer,
+                Audience = Audience,
                 Expires = DateTime.UtcNow.AddHours(expiringHours),
                 SigningCredentials = new SigningCredentials(symmetricSecurityKey, SecurityAlgorithms.HmacSha256Signature),
                 Subject = claimsIdentity

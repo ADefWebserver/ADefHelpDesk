@@ -49,6 +49,8 @@ using ADefHelpDeskWebApp.Models;
 using System.IO;
 using ADefHelpDeskWebApp.Controllers.InternalApi;
 using ADefHelpDeskWebApp.Jwt;
+using ADefHelpDeskWebApp.Classes;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace AdefHelpDeskBase.Controllers.WebInterface
 {
@@ -121,23 +123,61 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
 
         // Auth Token
 
+        #region public async Task<IActionResult> PostAuthToken([FromBody] ApiToken objApiToken)
+        /// <summary>
+        /// Obtain a security token to use for subsequent calls. Send the user name, password and application GUID in the request body. The token is valid for one hour. Copy the output received and then click the Authorize button (above). Paste the contents (between the quotes) into that box and then click Authorize then close. Now the remaining methods will work.
+        /// </summary>
+        /// <param name="objApiToken"></param>
+        /// <response code="200">JWT token created</response>
+        /// <response code="401">The user name, password or application GUID is not correct, or the account is not active</response>
+        [AllowAnonymous]
+        [HttpPost("GetAuthToken")]
+        [EnableRateLimiting(SecuritySetup.SignInPolicy)]
+        [ProducesResponseType(typeof(string), 200)]
+        [ProducesResponseType(401)]
+        public async Task<IActionResult> PostAuthToken([FromBody] ApiToken objApiToken)
+        {
+            string access_token = await CreateAuthToken(objApiToken);
+            return access_token.Length > 0 ? Ok(access_token) : Unauthorized();
+        }
+
+        private async Task<string> CreateAuthToken(ApiToken objApiToken)
+        {
+            string access_token = await _authenticationService.Authenticate(objApiToken);
+
+            if (access_token.Length == 0)
+            {
+                SecurityLog.Write(GetConnectionString(), SecurityLog.ApiLoginFailed, objApiToken.UserName,
+                    $"API token refused for {SecurityLog.Clean(objApiToken.UserName, 256)} from {HttpContext.Connection.RemoteIpAddress}");
+            }
+
+            return access_token;
+        }
+        #endregion
+
         #region public async Task<string> GetAuthToken([FromQuery] ApiToken objApiToken)
         /// <summary>
-        /// Obtain a security token to use for subsequent calls - copy the output received and then click the Authorize button (above). Paste the contents (between the quotes) into that box and then click Authorize then close. Now the remaining methods will work.
+        /// Deprecated: use the POST version. A password in the address is written to the logs of servers and proxies.
         /// </summary>
+        /// <remarks>
+        /// An administrator can switch this method off with the setting ExternalApi:AllowGetAuthToken = false. It then answers 410.
+        /// </remarks>
         /// <param name="objApiToken"></param>
         /// <response code="200">JWT token created</response>
         [AllowAnonymous]
         [HttpGet("GetAuthToken")]
+        [Obsolete("Use POST api/V1/GetAuthToken")]
+        [EnableRateLimiting(SecuritySetup.SignInPolicy)]
         [ProducesResponseType(typeof(string), 200)]
         public async Task<string> GetAuthToken([FromQuery] ApiToken objApiToken)
         {
-            ApiToken AuthToken = new ApiToken();
-            AuthToken.UserName = objApiToken.UserName;
-            AuthToken.Password = objApiToken.Password;
-            AuthToken.ApplicationGUID = objApiToken.ApplicationGUID;
+            if (!_configuration.GetValue("ExternalApi:AllowGetAuthToken", true))
+            {
+                Response.StatusCode = StatusCodes.Status410Gone;
+                return "ERROR: Use POST";
+            }
 
-            string access_token = await _authenticationService.Authenticate(AuthToken);
+            string access_token = await CreateAuthToken(objApiToken);
 
             bool authorized = (access_token.Length > 0);
 
@@ -351,7 +391,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             // Get Settings
             string CurrentHostLocation = $"{this.Request.Scheme}://{this.Request.Host}{this.Request.PathBase}";
             string ContentRootPath = _hostEnvironment.ContentRootPath;
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
             int intUserId = -1;
             bool IsAuthenticated = true;
@@ -400,7 +440,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             // Get Settings
             string CurrentHostLocation = $"{this.Request.Scheme}://{this.Request.Host}{this.Request.PathBase}";
             string ContentRootPath = _hostEnvironment.ContentRootPath;
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
             int intUserId = -1;
             bool IsSuperUser = true;
@@ -463,7 +503,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             objDTOStatus.StatusMessage = "";
 
             // Get Settings
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
             int intUserId = -1;
             bool IsAdministrator = true;
@@ -535,7 +575,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             objDTOStatus.StatusMessage = "";
 
             // Get Settings
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
 
             try
@@ -573,7 +613,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             objDTOStatus.StatusMessage = "";
 
             // Get Settings
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
 
             try
@@ -643,6 +683,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
         // JwtBearerDefaults means this method will only work if a Jwt is being passed
         [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
         [HttpPost("ValidateUser")]
+        [EnableRateLimiting(SecuritySetup.ApiSignInPolicy)]
         public LoginStatus ValidateUser([FromForm] DTOAuthentication Authentication)
         {
             _authenticationService.APISecurityCheck(this.User.Claims, "ValidateUser");
@@ -703,12 +744,11 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
                     }
                 }
 
-                // This doesn't count login failures towards account lockout
-                // To enable password failures to trigger account lockout, set lockoutOnFailure: true
+                // Failures count towards the account lockout
                 var result = _signInManager.PasswordSignInAsync(
                     paramUserName,
                     paramPassword, false,
-                    lockoutOnFailure: false).Result;
+                    lockoutOnFailure: true).Result;
 
                 if (result.Succeeded)
                 {
@@ -721,6 +761,10 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
                     objLoginStatus.status = "RequiresVerification";
                     return objLoginStatus;
                 }
+
+                SecurityLog.Write(GetConnectionString(), result.IsLockedOut ? SecurityLog.LoginLockedOut : SecurityLog.LoginFailed, paramUserName,
+                    $"Failed sign-in through the API: {SecurityLog.Clean(paramUserName, 256)}, API account {this.User.FindFirst("Username")?.Value}");
+
                 if (result.IsLockedOut)
                 {
                     objLoginStatus.status = "IsLockedOut";
@@ -743,6 +787,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
         // JwtBearerDefaults means this method will only work if a Jwt is being passed
         [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
         [HttpPost("MigrateUser")]
+        [EnableRateLimiting(SecuritySetup.ApiSignInPolicy)]
         public LoginStatus MigrateUser([FromForm] DTOMigration Migration)
         {
             _authenticationService.APISecurityCheck(this.User.Claims, "MigrateUser");
@@ -797,7 +842,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
                         {
                             // Sign the User in
                             var SignInResult = _signInManager.PasswordSignInAsync(
-                                paramUserName, paramPasswordNew, false, lockoutOnFailure: false).Result;
+                                paramUserName, paramPasswordNew, false, lockoutOnFailure: true).Result;
 
                             if (!SignInResult.Succeeded)
                             {
@@ -811,15 +856,14 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
                                 try
                                 {
                                     // Everything worked
-                                    // Update the users password in the legacy table
-                                    objAdefHelpDeskUser.Password = ComputeHash.GetSwcMD5(paramUserName.Trim().ToLower() + paramPasswordNew.Trim());
+                                    // The password lives in AspNetUsers only
+                                    objAdefHelpDeskUser.Password = "";
                                     context.SaveChanges();
                                 }
                                 catch
                                 {
                                     // Do nothing if this does not work
-                                    // This password is only needed if connecting from the 
-                                    // Non Angular version of ADefHelpDesk
+                                    // SecurityCleanup removes the old hash at the next start
                                 }
 
                                 // Return Success
@@ -878,8 +922,10 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
 
             // Cannot Create a SuperUser
             DTOUser.isSuperUser = false;
+            // Nor staff: any role makes a user staff
+            DTOUser.userRoles = new List<RoleDTO>();
 
-            return objUserManagerController.CreateUserMethod(DTOUser, _hostEnvironment, _userManager, _signInManager, strConnectionString, CurrentHostLocation).Result;
+            return objUserManagerController.CreateUserMethod(DTOUser, _hostEnvironment, _userManager, _signInManager, strConnectionString, CurrentHostLocation, this.User.FindFirst("Username")?.Value).Result;
         }
         #endregion
 
@@ -897,13 +943,11 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             _authenticationService.APISecurityCheck(this.User.Claims, "UpdateUser");
             
             // Get Settings
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
 
-            // Cannot Create a SuperUser
-            DTOUser.isSuperUser = false;
-
-            return UserManagerController.UpdateUser(DTOUser.userId, DTOUser, _userManager, strConnectionString, strCurrentUser);
+            // Super Administrators, the Super Administrator flag and roles cannot be changed through the API
+            return UserManagerController.UpdateUser(DTOUser.userId, DTOUser, _userManager, strConnectionString, strCurrentUser, allowPrivilegeChanges: false);
         }
         #endregion
 
@@ -924,7 +968,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             DTOStatus objDTOStatus = new DTOStatus();
 
             // Get Settings
-            string strCurrentUser = this.User.Claims.FirstOrDefault().Value;
+            string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
 
             string strResponse = UserManagerController.DeleteUser(UserId, _userManager, strConnectionString, strCurrentUser);

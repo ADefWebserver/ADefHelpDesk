@@ -28,6 +28,8 @@
 @inject NavigationManager NavigationManager
 @inject DialogService DialogService
 @inject IFileReaderService fileReaderService
+@inject ADefHelpDeskWebApp.Classes.AnonymousLimiter _AnonymousLimiter
+@inject ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState _ScreenHelpState
 @inject IJSRuntime CurrentJSRuntime
 <div class="row">
     <div class="col-xl-6 col-lg-6 py-2">
@@ -280,7 +282,6 @@
 
     IFormFile FormFile;
     ElementReference inputElement;
-    MemoryStream FileMemoryStream;
 
     public string ApplicationName = "";
     public string ApplicationGUID = "";
@@ -402,9 +403,7 @@
 
         if (files.Count() > 0)
         {
-            var fileInfo = await files.FirstOrDefault().ReadFileInfoAsync();
-            FileMemoryStream = await files.FirstOrDefault().CreateMemoryStreamAsync();
-            FormFile = new FormFile(FileMemoryStream, 0, fileInfo.Size, fileInfo.Name, fileInfo.Name);
+            FormFile = await ADefHelpDeskWebApp.Classes.UploadReader.ReadAsync(files.First());
         }
     }
 
@@ -464,6 +463,18 @@
                 IsAdministrator = UtilitySecurity.IsAdministrator(strCurrentUser, strDefaultConnection);
             }
 
+            // Every ticket sends email. A visitor who is not signed in can only create a few an hour.
+            bool IsAnonymous = !CurrentUser.Identity.IsAuthenticated;
+            string ClientIp = _ScreenHelpState.Client?.IpAddress;
+
+            if (IsAnonymous && !_AnonymousLimiter.TryTicket(ClientIp, NewDTOTask.requesterEmail))
+            {
+                Message = "Too many tickets were created from this address or for this email. Please log in, or try again in an hour.";
+                showWaitGraphic = false;
+                StateHasChanged();
+                return;
+            }
+
             // Call the service
             DTOStatus result = _UploadTaskController.CreateTaskMethod(
                 strDefaultConnection, CurrentHostLocation, _IWebHostEnvironment.ContentRootPath,
@@ -473,6 +484,11 @@
             // Was update successful?
             if (!result.Success)
             {
+                if (IsAnonymous)
+                {
+                    _AnonymousLimiter.UndoTicket(ClientIp, NewDTOTask.requesterEmail);
+                }
+
                 Message = result.StatusMessage;
                 showWaitGraphic = false;
                 StateHasChanged();
@@ -482,15 +498,6 @@
             {
                 Message = "Saved";
             }
-
-            try
-            {
-                if (FileMemoryStream != null)
-                {
-                    FileMemoryStream.Dispose();
-                }
-            }
-            catch { }
 
             await SetNewTaskForm();
 

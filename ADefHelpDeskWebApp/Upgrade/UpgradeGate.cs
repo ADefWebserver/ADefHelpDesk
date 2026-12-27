@@ -40,7 +40,16 @@ namespace ADefHelpDeskWebApp.Upgrade
                     if (!_ready && (DateTime.UtcNow - _checkedUtc).TotalSeconds >= 3)
                     {
                         _checkedUtc = DateTime.UtcNow;
-                        _ready = string.CompareOrdinal(DatabaseVersion(_config.GetConnectionString("DefaultConnection")), CodeVersion) >= 0;
+
+                        try
+                        {
+                            _ready = string.CompareOrdinal(DatabaseVersion(_config.GetConnectionString("DefaultConnection")), CodeVersion) >= 0;
+                        }
+                        catch (SqlException)
+                        {
+                            // The database cannot be read: not ready. Checked again in 3 seconds.
+                            _ready = false;
+                        }
                     }
 
                     return _ready;
@@ -58,27 +67,20 @@ namespace ADefHelpDeskWebApp.Upgrade
             }
         }
 
-        /// <summary>The highest version in the database, "00.00.00" when there is none or no database.</summary>
+        /// <summary>The highest version in the database, "00.00.00" when it has none. A database error goes to the caller: it does not mean "not installed".</summary>
         public static string DatabaseVersion(string? connection)
         {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(connection))
-                {
-                    return "00.00.00";
-                }
-
-                using var conn = new SqlConnection(connection);
-                conn.Open();
-                using var cmd = new SqlCommand(
-                    "IF OBJECT_ID('ADefHelpDesk_Version') IS NOT NULL SELECT MAX(VersionNumber) FROM ADefHelpDesk_Version", conn);
-                string? version = cmd.ExecuteScalar() as string;
-                return string.IsNullOrWhiteSpace(version) ? "00.00.00" : version.Trim();
-            }
-            catch (Exception)
+            if (string.IsNullOrWhiteSpace(connection))
             {
                 return "00.00.00";
             }
+
+            using var conn = new SqlConnection(connection);
+            conn.Open();
+            using var cmd = new SqlCommand(
+                "IF OBJECT_ID('ADefHelpDesk_Version') IS NOT NULL SELECT MAX(VersionNumber) FROM ADefHelpDesk_Version", conn);
+            string? version = cmd.ExecuteScalar() as string;
+            return string.IsNullOrWhiteSpace(version) ? "00.00.00" : version.Trim();
         }
     }
 }

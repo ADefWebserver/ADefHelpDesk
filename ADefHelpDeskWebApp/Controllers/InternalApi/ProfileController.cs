@@ -161,6 +161,9 @@ namespace AdefHelpDeskBase.Controllers
                                 objProfileStatus.isSuccessful = false;
                                 return objProfileStatus;
                             }
+
+                            SecurityLog.Write(GetConnectionString(), SecurityLog.PasswordChanged, CurrentUser,
+                                $"{CurrentUser} changed their own password");
                         } 
                         #endregion
 

@@ -16,10 +16,15 @@ using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.Extensions.Logging;
 using AdefHelpDeskBase.Models;
 using ADefHelpDeskWebApp.Classes;
-using static Org.BouncyCastle.Math.EC.ECCurve;
+using AdefHelpDeskBase.Models.DataContext;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.EntityFrameworkCore;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
 {
+    [EnableRateLimiting(SecuritySetup.SignInPolicy)]
     public class LoginModel : PageModel
     {
         private readonly SignInManager<ApplicationUser> _signInManager;
@@ -86,7 +91,13 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
             /// </summary>
             [Display(Name = "Remember me?")]
             public bool RememberMe { get; set; }
+
+            /// <summary>The code from the registration email. Asked for only while the account is not verified.</summary>
+            public string VerificationCode { get; set; }
         }
+
+        /// <summary>True when the page must ask for the code from the registration email.</summary>
+        public bool AskVerificationCode { get; set; }
 
         // Only the social logins that have a client ID set are offered,
         // on the first visit and again after a failed sign-in
@@ -134,9 +145,14 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
 
             if (ModelState.IsValid)
             {
-                // This doesn't count login failures towards account lockout
-                // To enable password failures to trigger account lockout, set lockoutOnFailure: true
-                var result = await _signInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: false);
+                // Verified registration: the emailed code is needed once, together with the password
+                if (!await IsVerifiedAsync())
+                {
+                    return Page();
+                }
+
+                // Failures count towards the account lockout
+                var result = await _signInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
                 if (result.Succeeded)
                 {
                     _logger.LogInformation("User logged in.");
@@ -149,10 +165,12 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
                 if (result.IsLockedOut)
                 {
                     _logger.LogWarning("User account locked out.");
+                    LogFailure(SecurityLog.LoginLockedOut, "Sign-in refused, account locked");
                     return RedirectToPage("./Lockout");
                 }
                 else
                 {
+                    LogFailure(SecurityLog.LoginFailed, "Failed sign-in");
                     ModelState.AddModelError(string.Empty, "Invalid login attempt.");
                     return Page();
                 }
@@ -160,6 +178,67 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
 
             // If we got this far, something failed, redisplay form
             return Page();
+        }
+
+        private void LogFailure(string type, string message) =>
+            SecurityLog.Write(GetConnectionString(), type, Input.Email, $"{message}: {SecurityLog.Clean(Input.Email, 256)} from {HttpContext.Connection.RemoteIpAddress}");
+
+        /// <summary>
+        /// False when the account still waits for the code that was emailed at registration, and the right
+        /// code was not entered. Only a visitor who knows the password learns that a code is needed.
+        /// </summary>
+        private async Task<bool> IsVerifiedAsync()
+        {
+            if (!new GeneralSettings(GetConnectionString()).VerifiedRegistration)
+            {
+                return true;
+            }
+
+            var users = _signInManager.UserManager;
+            var account = await users.FindByNameAsync(Input.Email);
+
+            if (account == null)
+            {
+                return true;
+            }
+
+            var options = new DbContextOptionsBuilder<ADefHelpDeskContext>().UseSqlServer(GetConnectionString()).Options;
+            using var context = new ADefHelpDeskContext(options);
+            var row = await context.AdefHelpDeskUsers.FirstOrDefaultAsync(x => x.Username == account.UserName);
+
+            if (string.IsNullOrEmpty(row?.VerificationCode))
+            {
+                return true;
+            }
+
+            // A locked account or a wrong password is handled, and counted, by the normal sign-in
+            if (await users.IsLockedOutAsync(account) || !await users.CheckPasswordAsync(account, Input.Password))
+            {
+                return true;
+            }
+
+            AskVerificationCode = true;
+            string entered = (Input.VerificationCode ?? "").Trim();
+
+            if (entered.Length == 0)
+            {
+                ModelState.AddModelError(string.Empty, "Please confirm your email address first: enter your password again, and the verification code we emailed to you.");
+                return false;
+            }
+
+            if (!CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(entered), Encoding.UTF8.GetBytes(row.VerificationCode)))
+            {
+                // Wrong codes lock the account like wrong passwords do
+                await users.AccessFailedAsync(account);
+                LogFailure(SecurityLog.LoginFailed, "Wrong verification code");
+                ModelState.AddModelError(string.Empty, "The verification code is not correct.");
+                return false;
+            }
+
+            row.VerificationCode = null;
+            await context.SaveChangesAsync();
+            AskVerificationCode = false;
+            return true;
         }
 
         #region private string GetConnectionString()

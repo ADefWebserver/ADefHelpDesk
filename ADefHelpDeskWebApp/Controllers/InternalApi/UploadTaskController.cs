@@ -89,9 +89,18 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
 
         // Emails
 
+        /// <summary>
+        /// A value for an email template. Names, titles and the rest are plain text, so they are encoded.
+        /// "[" is encoded too: text from a ticket cannot contain a placeholder that is filled in later.
+        /// </summary>
+        private static string Text(string value) => System.Net.WebUtility.HtmlEncode(value ?? "").Replace("[", "&#91;");
+
         #region private static void NotifyAssignedGroup(DTOTask objTask, string NotificationType, string strCurrentUser, string CurrentHostLocation, string ConnectionString, string ContentRootPath)
         private static void NotifyAssignedGroup(DTOTask objTask, string NotificationType, string strCurrentUser, string CurrentHostLocation, string ConnectionString, string ContentRootPath)
         {
+            // Links use the site address set by the administrator, when there is one
+            CurrentHostLocation = SiteAddress.ForLinks(ConnectionString, CurrentHostLocation);
+
             // Strip the last / from CurrentHostLocation
             if (CurrentHostLocation.EndsWith("/"))
             {
@@ -144,29 +153,29 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 if (NotificationType == Constants.NotifyNewTask)
                 {
                     strEmailContents = System.IO.File.ReadAllText(ContentRootPath + $@"\SystemFiles\Email-Admin-NewTask.txt");
-                    strEmailContents = strEmailContents.Replace("[strFullName]", strFullName);
-                    strEmailContents = strEmailContents.Replace("[strAssignedRole]", strAssignedRole);
+                    strEmailContents = strEmailContents.Replace("[strFullName]", Text(strFullName));
+                    strEmailContents = strEmailContents.Replace("[strAssignedRole]", Text(strAssignedRole));
                     strEmailContents = strEmailContents.Replace("[objTask.taskId.Value]", objTask.taskId.Value.ToString());
-                    strEmailContents = strEmailContents.Replace("[objTask.description]", objTask.description);
-                    strEmailContents = strEmailContents.Replace("[objTask.status]", objTask.status);
-                    strEmailContents = strEmailContents.Replace("[objTask.priority]", objTask.priority);
-                    strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", CurrentHostLocation);
+                    strEmailContents = strEmailContents.Replace("[objTask.description]", Text(objTask.description));
+                    strEmailContents = strEmailContents.Replace("[objTask.status]", Text(objTask.status));
+                    strEmailContents = strEmailContents.Replace("[objTask.priority]", Text(objTask.priority));
+                    strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", Text(CurrentHostLocation));
                     strEmailContents = strEmailContents.Replace("[objTask.taskId]", objTask.taskId.ToString());
                 }
 
                 if (NotificationType == Constants.NotifyUpdateTaskDetail)
                 {
                     strEmailContents = System.IO.File.ReadAllText(ContentRootPath + $@"\SystemFiles\Email-Admin-UpdateTask.txt");
-                    strEmailContents = strEmailContents.Replace("[strFullName]", strFullName);
-                    strEmailContents = strEmailContents.Replace("[strAssignedRole]", strAssignedRole);
+                    strEmailContents = strEmailContents.Replace("[strFullName]", Text(strFullName));
+                    strEmailContents = strEmailContents.Replace("[strAssignedRole]", Text(strAssignedRole));
                     strEmailContents = strEmailContents.Replace("[objTask.taskId.Value]", objTask.taskId.Value.ToString());
                     strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().detailId]", objTask.colDTOTaskDetail.FirstOrDefault().detailId.ToString());
-                    strEmailContents = strEmailContents.Replace("[objTask.description]", objTask.description);
-                    strEmailContents = strEmailContents.Replace("[objTask.status]", objTask.status);
-                    strEmailContents = strEmailContents.Replace("[objTask.priority]", objTask.priority);
-                    strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().insertDate]", objTask.colDTOTaskDetail.FirstOrDefault().insertDate);
-                    strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().description]", objTask.colDTOTaskDetail.FirstOrDefault().description);
-                    strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", CurrentHostLocation);
+                    strEmailContents = strEmailContents.Replace("[objTask.description]", Text(objTask.description));
+                    strEmailContents = strEmailContents.Replace("[objTask.status]", Text(objTask.status));
+                    strEmailContents = strEmailContents.Replace("[objTask.priority]", Text(objTask.priority));
+                    strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().insertDate]", Text(objTask.colDTOTaskDetail.FirstOrDefault().insertDate));
+                    strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().description]", HtmlCleaner.Clean(objTask.colDTOTaskDetail.FirstOrDefault().description));
+                    strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", Text(CurrentHostLocation));
                     strEmailContents = strEmailContents.Replace("[objTask.taskId]", objTask.taskId.Value.ToString());
                 }
 
@@ -226,6 +235,9 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
             GeneralSettings objGeneralSettings = new GeneralSettings(ConnectionString);
             DTOUser objCurrentDTOUser = UtilitySecurity.UserFromUserName(strCurrentUser, ConnectionString);
 
+            // Links use the site address set by the administrator, when there is one
+            CurrentHostLocation = SiteAddress.ForLinks(ConnectionString, CurrentHostLocation);
+
             // Strip the last / from CurrentHostLocation
             if (CurrentHostLocation.EndsWith("/"))
             {
@@ -247,12 +259,12 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 string strFullName = $"{objDTOUser.firstName} {objDTOUser.lastName}";
 
                 string strEmailContents = System.IO.File.ReadAllText(ContentRootPath + $@"\SystemFiles\Email-SuperUser-NewTask.txt");
-                strEmailContents = strEmailContents.Replace("[strFullName]", strFullName);
+                strEmailContents = strEmailContents.Replace("[strFullName]", Text(strFullName));
                 strEmailContents = strEmailContents.Replace("[objTask.taskId.Value]", objTask.taskId.Value.ToString());
-                strEmailContents = strEmailContents.Replace("[objTask.description]", objTask.description);
-                strEmailContents = strEmailContents.Replace("[objTask.status]", objTask.status);
-                strEmailContents = strEmailContents.Replace("[objTask.priority]", objTask.priority);
-                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", CurrentHostLocation);
+                strEmailContents = strEmailContents.Replace("[objTask.description]", Text(objTask.description));
+                strEmailContents = strEmailContents.Replace("[objTask.status]", Text(objTask.status));
+                strEmailContents = strEmailContents.Replace("[objTask.priority]", Text(objTask.priority));
+                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", Text(CurrentHostLocation));
                 strEmailContents = strEmailContents.Replace("[objTask.taskId]", objTask.taskId.Value.ToString());
 
                 // Send Email                
@@ -285,10 +297,13 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
         #endregion
 
         #region private static void NotifyUser(DTOTask objTask, string NotificationType, string strCurrentUser, string CurrentHostLocation, string ConnectionString, string ContentRootPath)
-        private static void NotifyUser(DTOTask objTask, string NotificationType, string strCurrentUser, string CurrentHostLocation, string ConnectionString, string ContentRootPath)
+        private static void NotifyUser(DTOTask objTask, string NotificationType, string strCurrentUser, string CurrentHostLocation, string ConnectionString, string ContentRootPath, bool AuthorIsAnonymous)
         {
             GeneralSettings objGeneralSettings = new GeneralSettings(ConnectionString);
             string strFullName = "";
+
+            // Links use the site address set by the administrator, when there is one
+            CurrentHostLocation = SiteAddress.ForLinks(ConnectionString, CurrentHostLocation);
 
             // Strip the last / from CurrentHostLocation
             if (CurrentHostLocation.EndsWith("/"))
@@ -345,35 +360,53 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 strSubject = $"A Help Desk ticket has been updated (#{objTask.taskId})";
             }
 
+            // Nobody has checked the address, or the text, of a visitor who is not signed in. The message
+            // then has nothing the visitor wrote, so that the site cannot be used to send it to others.
+            if (AuthorIsAnonymous)
+            {
+                strFullName = objDTOUser.email;
+            }
+
             // Send user the Email
             string strEmailContents = "";
             if (NotificationType == Constants.NotifyNewTask)
             {
                 strEmailContents = System.IO.File.ReadAllText(ContentRootPath + $@"\SystemFiles\Email-User-NewTask.txt");
-                strEmailContents = strEmailContents.Replace("[strFullName]", strFullName);
+                strEmailContents = strEmailContents.Replace("[strFullName]", Text(strFullName));
                 strEmailContents = strEmailContents.Replace("[objTask.taskId.Value]", objTask.taskId.Value.ToString());
-                strEmailContents = strEmailContents.Replace("[objTask.description]", objTask.description);
-                strEmailContents = strEmailContents.Replace("[objTask.status]", objTask.status);
-                strEmailContents = strEmailContents.Replace("[objTask.priority]", objTask.priority);
-                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", CurrentHostLocation);
+                strEmailContents = strEmailContents.Replace("[objTask.description]", Text(objTask.description));
+                strEmailContents = strEmailContents.Replace("[objTask.status]", Text(objTask.status));
+                strEmailContents = strEmailContents.Replace("[objTask.priority]", Text(objTask.priority));
+                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", Text(CurrentHostLocation));
                 strEmailContents = strEmailContents.Replace("[objTask.taskId]", objTask.taskId.Value.ToString());
-                strEmailContents = strEmailContents.Replace("[objTask.ticketPassword]", objTask.ticketPassword);
+                strEmailContents = strEmailContents.Replace("[objTask.ticketPassword]", Text(objTask.ticketPassword));
             }
 
             if (NotificationType == Constants.NotifyUpdateTaskDetail)
             {
                 strEmailContents = System.IO.File.ReadAllText(ContentRootPath + $@"\SystemFiles\Email-User-UpdateTask.txt");
-                strEmailContents = strEmailContents.Replace("[strFullName]", strFullName);
+                strEmailContents = strEmailContents.Replace("[strFullName]", Text(strFullName));
                 strEmailContents = strEmailContents.Replace("[objTask.taskId.Value]", objTask.taskId.Value.ToString());
                 strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().detailId]", objTask.colDTOTaskDetail.FirstOrDefault().detailId.ToString());
-                strEmailContents = strEmailContents.Replace("[objTask.description]", objTask.description);
-                strEmailContents = strEmailContents.Replace("[objTask.status]", objTask.status);
-                strEmailContents = strEmailContents.Replace("[objTask.priority]", objTask.priority);
-                strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().insertDate]", objTask.colDTOTaskDetail.FirstOrDefault().insertDate);
-                strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().description]", objTask.colDTOTaskDetail.FirstOrDefault().description);
-                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", CurrentHostLocation);
+                strEmailContents = strEmailContents.Replace("[objTask.description]", Text(objTask.description));
+                strEmailContents = strEmailContents.Replace("[objTask.status]", Text(objTask.status));
+                strEmailContents = strEmailContents.Replace("[objTask.priority]", Text(objTask.priority));
+                strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().insertDate]", Text(objTask.colDTOTaskDetail.FirstOrDefault().insertDate));
+                strEmailContents = strEmailContents.Replace("[objTask.colDTOTaskDetail.FirstOrDefault().description]", HtmlCleaner.Clean(objTask.colDTOTaskDetail.FirstOrDefault().description));
+                strEmailContents = strEmailContents.Replace("[CurrentHostLocation]", Text(CurrentHostLocation));
                 strEmailContents = strEmailContents.Replace("[objTask.taskId]", objTask.taskId.Value.ToString());
-                strEmailContents = strEmailContents.Replace("[objTask.ticketPassword]", objTask.ticketPassword);
+                strEmailContents = strEmailContents.Replace("[objTask.ticketPassword]", Text(objTask.ticketPassword));
+            }
+
+            if (AuthorIsAnonymous)
+            {
+                string strEvent = (NotificationType == Constants.NotifyNewTask)
+                    ? "A New Help Desk ticket has been created with this email address."
+                    : "A comment has been added to your Help Desk ticket.";
+
+                strEmailContents = $"Hello, <br>{strEvent} <br><br>Ticket #: {objTask.taskId.Value}"
+                    + $"<br><br>To view this ticket, go to: {Text(CurrentHostLocation)}/{objTask.taskId.Value}/{Text(objTask.ticketPassword)}"
+                    + "<br><br>If you did not do this, you can ignore this message.";
             }
 
             // Send Email                
@@ -479,7 +512,7 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 if (!Utility.ValidateFileExtension(Path.GetExtension(objFile.FileName)))
                 {
                     objDTOStatus.Success = false;
-                    objDTOStatus.StatusMessage = $"Only .png, .gif, .jpg, .jpeg, .doc, .docx, .xls, .xlsx, .pdf, .zip, .txt, .mp3, .htm, .eml, .html files may be used.";
+                    objDTOStatus.StatusMessage = Utility.AllowedFilesMessage;
                     return objDTOStatus;
                 }
                 #endregion
@@ -565,7 +598,7 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                             }
 
                             // Notify the user
-                            NotifyUser(objTask, Constants.NotifyNewTask, strCurrentUser, CurrentHostLocation, ConnectionString, ContentRootPath);
+                            NotifyUser(objTask, Constants.NotifyNewTask, strCurrentUser, CurrentHostLocation, ConnectionString, ContentRootPath, !IsAuthenticated);
                         }
                         #endregion
 
@@ -946,7 +979,7 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                 if (!Utility.ValidateFileExtension(Path.GetExtension(objFile.FileName)))
                 {
                     objDTOTaskDetailResponse.isSuccess = false;
-                    objDTOTaskDetailResponse.message = $"Only .png, .gif, .jpg, .jpeg, .doc, .docx, .xls, .xlsx, .pdf, .zip, .txt, .mp3, .htm, .eml, .html files may be used.";
+                    objDTOTaskDetailResponse.message = Utility.AllowedFilesMessage;
                     return objDTOTaskDetailResponse;
                 }
                 #endregion
@@ -1338,7 +1371,7 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                             // A hidden comment or a work item is never emailed to the requester
                             if (boolSendTaskDetailEmail && objAdefHelpDeskTaskDetails.DetailType == "Comment - Visible")
                             {
-                                NotifyUser(objTask, Constants.NotifyUpdateTaskDetail, strCurrentUser, CurrentHostLocation, ConnectionString, ContentRootPath);
+                                NotifyUser(objTask, Constants.NotifyUpdateTaskDetail, strCurrentUser, CurrentHostLocation, ConnectionString, ContentRootPath, !IsAuthenticated);
                             }
 
                             if (boolSendTaskEmails)

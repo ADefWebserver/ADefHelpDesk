@@ -46,11 +46,14 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
             _kb = kb;
         }
 
+        /// <summary>Text from a ticket, marked as data: the AI app must not follow instructions in it.</summary>
+        private static string? Customer(string? text) => string.IsNullOrEmpty(text) ? text : Ai.AiJson.Quote("customer_message", text);
+
         /// <summary>A ticket without its password.</summary>
         private static object Safe(DTOTask t) => new
         {
-            ticketId = t.taskId, title = t.description, t.status, t.priority, created = t.createdDate, t.dueDate,
-            t.assignedRoleId, t.assignedRoleName, t.requesterUserId, t.requesterName, t.requesterEmail, t.requesterPhone,
+            ticketId = t.taskId, title = Customer(t.description), t.status, t.priority, created = t.createdDate, t.dueDate,
+            t.assignedRoleId, t.assignedRoleName, t.requesterUserId, requesterName = Customer(t.requesterName), t.requesterEmail, requesterPhone = Customer(t.requesterPhone),
             t.estimatedHours, conversationState = t.aiState, tags = t.selectedTreeNodes,
         };
 
@@ -93,10 +96,10 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
 
                 return new
                 {
-                    ticketId = ticket.TaskId, title = ticket.Description, ticket.Status, ticket.Priority, created = ticket.CreatedDate, ticket.DueDate,
-                    ticket.AssignedRoleId, ticket.RequesterUserId, ticket.RequesterName, ticket.RequesterEmail, ticket.RequesterPhone, ticket.EstimatedHours,
+                    ticketId = ticket.TaskId, title = Customer(ticket.Description), ticket.Status, ticket.Priority, created = ticket.CreatedDate, ticket.DueDate,
+                    ticket.AssignedRoleId, ticket.RequesterUserId, requesterName = Customer(ticket.RequesterName), ticket.RequesterEmail, requesterPhone = Customer(ticket.RequesterPhone), ticket.EstimatedHours,
                     conversationState = state, tags,
-                    comments = details.Select(x => new { x.commentId, x.type, x.date, x.userId, text = Ai.PlainText.FromHtml(x.Description), x.StartTime, x.StopTime }),
+                    comments = details.Select(x => new { x.commentId, x.type, x.date, x.userId, text = Customer(Ai.PlainText.FromHtml(x.Description)), x.StartTime, x.StopTime }),
                 };
             });
 
@@ -287,7 +290,7 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
                 return new
                 {
                     thread.State, thread.StaffSummary, thread.RoutingReason,
-                    messages = thread.Messages.Select(x => new { x.AuthorName, x.Created, text = Ai.PlainText.FromHtml(x.Html) }),
+                    messages = thread.Messages.Select(x => new { x.AuthorName, x.Created, text = Customer(Ai.PlainText.FromHtml(x.Html)) }),
                     draft = thread.Draft == null ? null : new { draftId = thread.Draft.DraftId, thread.Draft.Subject, thread.Draft.BodyMarkdown, sendAs = thread.Draft.SendAs.ToString(), rowVersion = Convert.ToBase64String(thread.Draft.RowVer) },
                     proposals = thread.Proposals.Select(x => new { proposalId = x.ProposalId, x.Kind, x.Path, x.Title }),
                 };

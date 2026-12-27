@@ -185,6 +185,7 @@
       },
       "properties": {
         "name": "[parameters('BlazorWebsiteName')]",
+        "httpsOnly": true,
         "serverFarmId": "[resourceId('Microsoft.Web/serverfarms', variables('hostingPlanName'))]",
         "siteConfig": {
           "webSocketsEnabled": true,

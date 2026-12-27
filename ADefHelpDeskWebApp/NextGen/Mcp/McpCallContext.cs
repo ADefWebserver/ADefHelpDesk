@@ -87,16 +87,18 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
                 bool allowed = need switch
                 {
                     McpNeed.AnyUser => true,
-                    McpNeed.Staff => scope == McpScopes.Admin && actor.IsStaff,
-                    McpNeed.KbApprover => scope == McpScopes.Admin && await _kb.CanApproveAsync(actor),
-                    McpNeed.SuperUser => scope == McpScopes.Admin && actor.IsSuperUser,
+                    McpNeed.Staff => McpScopes.IsAdminEndpoint(scope) && actor.IsStaff,
+                    McpNeed.KbApprover => McpScopes.IsAdminEndpoint(scope) && await _kb.CanApproveAsync(actor),
+                    McpNeed.SuperUser => scope == McpScopes.AdminManage && actor.IsSuperUser,
                     _ => false,
                 };
 
                 if (!allowed)
                 {
                     outcome = "refused";
-                    throw new McpException("Not permitted: your account does not have the right for this tool.");
+                    throw new McpException(need == McpNeed.SuperUser && actor.IsSuperUser
+                        ? "Not permitted: this tool needs a token made for \"Administrator and management tools\"."
+                        : "Not permitted: your account does not have the right for this tool.");
                 }
 
                 object? result = await work(actor);

@@ -112,7 +112,7 @@ namespace AdefHelpDeskBase.Controllers
                         {
                             // Sign the User in
                             var SignInResult = _signInManager.PasswordSignInAsync(
-                                paramUserName, paramPasswordNew, false, lockoutOnFailure: false).Result;
+                                paramUserName, paramPasswordNew, false, lockoutOnFailure: true).Result;
 
                             if (!SignInResult.Succeeded)
                             {
@@ -126,15 +126,14 @@ namespace AdefHelpDeskBase.Controllers
                                 try
                                 {
                                     // Everything worked
-                                    // Update the users password in the legacy table
-                                    objAdefHelpDeskUser.Password = ComputeHash.GetSwcMD5(paramUserName.Trim().ToLower() + paramPasswordNew.Trim());
+                                    // The password lives in AspNetUsers only
+                                    objAdefHelpDeskUser.Password = "";
                                     context.SaveChanges();
                                 }
                                 catch
                                 {
                                     // Do nothing if this does not work
-                                    // This password is only needed if connecting from the older
-                                    // Non Angular version of ADefHelpDesk
+                                    // SecurityCleanup removes the old hash at the next start
                                 }
 
                                 // Success 

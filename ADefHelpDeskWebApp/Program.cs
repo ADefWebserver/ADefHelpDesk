@@ -93,6 +93,16 @@ namespace ADefHelpDeskWebApp
             .AddRoleManager<RoleManager<IdentityRole>>() // Add RoleManager
             .AddDefaultTokenProviders();
 
+            // Wrong passwords lock the account for a while. Existing passwords stay valid whatever their length.
+            builder.Services.Configure<IdentityOptions>(options =>
+            {
+                options.Lockout.AllowedForNewUsers = true;
+                options.Lockout.MaxFailedAccessAttempts = 5;
+                options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(10);
+                options.Password.RequiredLength = 12;
+            });
+            SecuritySetup.AddSignInLimits(builder.Services);
+
             // A sign-in cookie from another database (or from before the tables exist) is not a reason
             // to fail the request: the visitor is simply not signed in.
             builder.Services.ConfigureApplicationCookie(options =>
@@ -130,9 +140,29 @@ namespace ADefHelpDeskWebApp
                             ? Array.Empty<SecurityKey>()
                             : new SecurityKey[] { new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key)) };
                     },
-                    ValidateIssuer = false,
-                    ValidateAudience = false,
+                    ValidateIssuer = true,
+                    ValidIssuer = TokenService.Issuer,
+                    ValidateAudience = true,
+                    ValidAudience = TokenService.Audience,
                     ValidateLifetime = true
+                };
+
+                // A token stops working as soon as its API account is deactivated or deleted
+                options.Events = new Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerEvents
+                {
+                    OnTokenValidated = async context =>
+                    {
+                        var factory = context.HttpContext.RequestServices.GetRequiredService<IDbContextFactory<ADefHelpDeskContext>>();
+                        await using var db = await factory.CreateDbContextAsync(context.HttpContext.RequestAborted);
+
+                        bool valid = int.TryParse(context.Principal?.FindFirst("Id")?.Value, out int id)
+                            && await db.AdefHelpDeskApiSecurity.AnyAsync(x => x.Id == id && x.IsActive, context.HttpContext.RequestAborted);
+
+                        if (!valid)
+                        {
+                            context.Fail("The API account is not active.");
+                        }
+                    }
                 };
             })
             .AddGoogle(googleoptions =>
@@ -208,6 +238,8 @@ namespace ADefHelpDeskWebApp
 
             // Add Caching support
             builder.Services.AddMemoryCache();
+            builder.Services.AddSingleton<AnonymousLimiter>();
+            builder.Services.AddHostedService<SecurityCleanup>();
 
             // ADefHelpDesk Services
             builder.Services.AddHttpClient();
@@ -258,11 +290,13 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.IPageToolSource>(sp => sp.GetRequiredService<ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService>());
             builder.Services.AddScoped<ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpState>();
 
-            // The customer's real IP address is recorded with a consent. Forwarded headers are
-            // trusted only from the proxies and networks named in configuration.
+            // The visitor's real IP address (recorded with a consent, and used by the sign-in limits) and
+            // whether the visitor used https. Forwarded headers are trusted only from the proxies and
+            // networks named in configuration.
             builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(options =>
             {
-                options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor;
+                options.ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor
+                    | Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto;
 
                 foreach (string proxy in builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? Array.Empty<string>())
                 {
@@ -306,24 +340,17 @@ namespace ADefHelpDeskWebApp
             ADefHelpDeskWebApp.NextGen.NextGenServices.Lifecycle = app.Services.GetRequiredService<ADefHelpDeskWebApp.NextGen.TicketLifecycle>();
 
             // Configure the HTTP request pipeline.
+            // First, so that everything after it sees the visitor's real address and scheme.
+            app.UseForwardedHeaders();
+
             if (!app.Environment.IsDevelopment())
             {
                 app.UseExceptionHandler("/Error");
                 // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
                 app.UseHsts();
-
-                app.Use((context, next) =>
-                {
-                    // Get the host name
-                    string host = context.Request.Host.Host;
-                    context.Request.Host = new HostString(host);
-
-                    context.Request.Scheme = "https";
-                    return next();
-                });
             }
 
-            app.UseForwardedHeaders();
+            app.UseSecurityHeaders();
 
             // While an upgrade is pending the database does not match this code:
             // APIs answer 503 until the wizard has finished.
@@ -345,6 +372,8 @@ namespace ADefHelpDeskWebApp
 
             app.UseRouting();
             app.UseHttpsRedirection();
+            app.UseAccountPageAllowList();
+            app.HideUploadedFiles();
             app.UseStaticFiles();
             app.UseCookiePolicy();
 

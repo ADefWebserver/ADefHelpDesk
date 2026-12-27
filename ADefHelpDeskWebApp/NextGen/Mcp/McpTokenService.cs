@@ -14,7 +14,18 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
     public static class McpScopes
     {
         public const string Customer = "customer";
+
+        /// <summary>Administrator endpoint: ticket and knowledgebase work.</summary>
         public const string Admin = "admin";
+
+        /// <summary>
+        /// Administrator endpoint: the same, and also users, roles, settings, API accounts and system files.
+        /// For Super Administrators only. Apart, because an AI app that reads tickets reads text written by
+        /// customers, and should not hold a token that can change accounts. The column has 10 characters.
+        /// </summary>
+        public const string AdminManage = "manage";
+
+        public static bool IsAdminEndpoint(string scope) => scope is Admin or AdminManage;
     }
 
     public sealed record McpTokenInfo(int TokenId, string Name, string Scope, string Prefix, DateTime ExpiresUtc, DateTime? LastUsedUtc, DateTime? RevokedUtc);
@@ -51,11 +62,16 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
                 return new McpTokenCreated(false, "Access tokens can only be created on the Access Tokens page.", null, null);
             }
 
-            scope = scope == McpScopes.Admin ? McpScopes.Admin : McpScopes.Customer;
+            scope = McpScopes.IsAdminEndpoint(scope) ? scope : McpScopes.Customer;
 
             if (scope == McpScopes.Admin && !actor.IsStaff)
             {
                 return new McpTokenCreated(false, "Only staff can create a token for the administrator endpoint.", null, null);
+            }
+
+            if (scope == McpScopes.AdminManage && !actor.IsSuperUser)
+            {
+                return new McpTokenCreated(false, "Only a Super Administrator can create a token for the management tools.", null, null);
             }
 
             name = (name ?? "").Trim();

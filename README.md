@@ -64,7 +64,26 @@ If you edited `SystemFiles/PrivacyStatement.txt`, keep a copy before you upgrade
 | `POST api/V1/SystemLogs`: `LogID` | The row id | The old id for rows moved from SQL, `0` for new rows |
 | Upgrade-package upload (`api/UploadUpgrader`) | A live endpoint | Removed. Upgrade by deploying a new version. |
 | Attachments | The blob container allowed public reads | The container is private. Files are downloaded through the app only. |
+| `api/V1/GetAuthToken` | GET with the password in the address | POST with `userName`, `password` and `applicationGUID` as JSON; a wrong password answers 401. GET still works but is deprecated. Switch it off with `ExternalApi:AllowGetAuthToken` = `false`. |
+| API tokens | Valid for 24 hours, whatever happened to the account | Valid for 1 hour. They stop at once when the account is deactivated or loses the permission. |
+| API account passwords | Shown on the page, 5 characters or more | Stored as a hash and never shown. New ones need 16 characters. Existing passwords keep working, but upper and lower case now matter. |
+| `POST api/V1/UpdateUser`, `CreateUser` | Could set roles, and change a Super Administrator | Roles are ignored, and a Super Administrator cannot be changed. The user is found by `userId`; `userName` is ignored. |
+| `POST api/V1/SearchUsers`, `GetUser` | Returned `password`, `riapassword` and `verificationCode` | These fields are empty |
+| Passwords and sign-in | No lockout | New passwords need 12 characters. Five wrong passwords lock the account for 10 minutes, and an IP address can try 20 sign-ins a minute. |
+| Verified registration | The emailed code was never asked for | The code is asked for at the first sign-in |
+| Attachments of type `.htm` and `.html` | Allowed | Refused. Files chosen on a ticket page can be up to 10 MB. |
+| Tickets and comments by visitors who are not signed in | No limit | 5 tickets and 20 comments an hour, per IP address and per recipient or ticket (`AnonymousLimits:TicketsPerHour`, `AnonymousLimits:CommentsPerHour`; `0` means no limit). The email to the visitor has only the ticket number and link. |
+| Default folder for uploads | `wwwroot\Files` | `App_Data\Files`, for new sites. Existing sites keep their folder, but `/Files/...` addresses answer 404. |
+| MCP administrator tokens | One kind | Tools for users, roles, settings, API accounts and system files need a new token made for **Administrator and management tools** |
 | Azure App Service plans | Free and Shared were offered | Basic or higher, with Always On, because email and logs are handled in the background |
+
+### Behind a proxy
+
+Plain HTTP is now redirected to HTTPS. If a proxy or load balancer handles HTTPS for the site, set `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownNetworks` to its address. Without it the site sees every request as HTTP, which can cause an endless redirect, and the sign-in limits treat all visitors as one address. On Azure App Service for Linux, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED` to `true` instead.
+
+Links in emails use the site's public address from **Administration, Next Generation App**, when it is set. Set it even when you do not use that mode.
+
+To protect the very first start of a new site, set `Setup:Code` in host configuration: the install wizard then asks for that code before it creates the administrator.
 
 ### Next Generation App mode (optional)
 
@@ -79,6 +98,8 @@ The AI key can be kept out of the database by setting `Ai:ApiKey` in host config
 ### MCP
 
 Customers and staff can use the help desk from AI tools that support MCP, with a personal access token (**Access Tokens** in the menu). Each endpoint has its own switch: `/mcp/customer` and `/mcp/admin`. Tools that can only sign in with OAuth cannot connect.
+
+There are three kinds of token: customer tools, administrator tools (tickets and the knowledgebase) and, for Super Administrators only, administrator and management tools (also users, roles, settings, API accounts and system files). Use the second kind for an AI app that reads tickets, because ticket text is written by customers and could try to give the app instructions.
 
 ### Screen help on another website
 

@@ -20,6 +20,8 @@ using Microsoft.Extensions.Logging;
 using AdefHelpDeskBase.Models;
 using AdefHelpDeskBase.Models.DataContext;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.RateLimiting;
+using ADefHelpDeskWebApp.Classes;
 
 //#1 If there is an external login just log the person in
 //#2 If there is not an existing external login, but there is an existing account (based on email not username) require the person to enter their existing username and password to associate the account and create an external login
@@ -28,6 +30,7 @@ using Microsoft.EntityFrameworkCore;
 namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
 {
     [AllowAnonymous]
+    [EnableRateLimiting(SecuritySetup.SignInPolicy)]
     public class ExternalLoginModel : PageModel
     {
         private readonly SignInManager<ApplicationUser> _signInManager;
@@ -155,12 +158,35 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
+            // The address always comes from the provider. The one in the form can be changed by the visitor.
+            string email = ProviderEmail(info);
+            if (email == null)
+            {
+                ErrorMessage = "Email claim not provided by external login provider.";
+                return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
+            }
+
+            if (!new GeneralSettings(GetConnectionString()).AllowRegistration)
+            {
+                ErrorMessage = "Registration is not allowed.";
+                return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
+            }
+
+            // A help desk user without a login must not be taken over by a new login with the same name
+            if (await _userManager.FindByEmailAsync(email) == null && await IsHelpDeskUserAsync(email))
+            {
+                ErrorMessage = "An account with this email address already exists. Please contact the help desk.";
+                return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
+            }
+
             if (ModelState.IsValid)
             {
+                Input.Email = email;
+                ModelState.Remove("Input.Email");
                 var user = CreateUser();
 
-                await _userStore.SetUserNameAsync(user, Input.Email, CancellationToken.None);
-                await _emailStore.SetEmailAsync(user, Input.Email, CancellationToken.None);
+                await _userStore.SetUserNameAsync(user, email, CancellationToken.None);
+                await _emailStore.SetEmailAsync(user, email, CancellationToken.None);
 
                 var result = await _userManager.CreateAsync(user);
 
@@ -191,20 +217,33 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
                                 context.SaveChanges();
                             }
 
+                            SecurityLog.Write(GetConnectionString(), SecurityLog.UserCreated, email,
+                                $"User {email} registered with {info.ProviderDisplayName} from {HttpContext.Connection.RemoteIpAddress}");
+
                             // *******************************************
                             await _signInManager.SignInAsync(user, isPersistent: false);
                             return LocalRedirect(returnUrl);
                         }
                         catch (Exception ex)
                         {
+                            // Without its help desk user the login must not stay behind
+                            await _userManager.DeleteAsync(user);
+
                             // Return the error
                             ModelState.AddModelError(string.Empty, ex.GetBaseException().Message);
+                            AssociateExistingAccount = "blocked";
+                            ProviderDisplayName = info.ProviderDisplayName;
+                            ReturnUrl = returnUrl;
+                            return Page();
                         }
                     }
+
+                    // The provider login could not be added: remove the account again
+                    await _userManager.DeleteAsync(user);
                 }
 
                 // Step #2: If there's an existing account, ask for password association
-                var existingUser = await _userManager.FindByEmailAsync(Input.Email);
+                var existingUser = await _userManager.FindByEmailAsync(email);
 
                 if (existingUser != null)
                 {
@@ -238,12 +277,26 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
                 return RedirectToPage("./Login", new { ReturnUrl = returnUrl });
             }
 
-            var user = await _userManager.FindByEmailAsync(Input.Email);
+            // The address always comes from the provider. The one in the form can be changed by the visitor.
+            string email = ProviderEmail(info);
+            var user = email == null ? null : await _userManager.FindByEmailAsync(email);
 
             if (user != null && Input.Password != null)
             {
-                var passwordCheck = await _userManager.CheckPasswordAsync(user, Input.Password);
-                if (passwordCheck)
+                // Failures count towards the account lockout
+                var passwordCheck = await _signInManager.CheckPasswordSignInAsync(user, Input.Password, lockoutOnFailure: true);
+                if (passwordCheck.IsLockedOut)
+                {
+                    SecurityLog.Write(GetConnectionString(), SecurityLog.LoginLockedOut, email,
+                        $"Associating a social login refused, account locked: {email} from {HttpContext.Connection.RemoteIpAddress}");
+                    return RedirectToPage("./Lockout");
+                }
+
+                if (passwordCheck.Succeeded && await IsWaitingForCodeAsync(user.UserName))
+                {
+                    ModelState.AddModelError(string.Empty, "Please log in with your password and the verification code we emailed to you first.");
+                }
+                else if (passwordCheck.Succeeded)
                 {
                     var result = await _userManager.AddLoginAsync(user, info);
                     if (result.Succeeded)
@@ -259,6 +312,8 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
                 }
                 else
                 {
+                    SecurityLog.Write(GetConnectionString(), SecurityLog.LoginFailed, email,
+                        $"Failed password when associating a social login: {email} from {HttpContext.Connection.RemoteIpAddress}");
                     ModelState.AddModelError(string.Empty, "Password is incorrect");
                 }
             }
@@ -273,6 +328,33 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
         }
 
         #region Utility
+        private static string ProviderEmail(ExternalLoginInfo info)
+        {
+            string email = info.Principal.FindFirstValue(ClaimTypes.Email)?.Trim();
+            return string.IsNullOrEmpty(email) ? null : email;
+        }
+
+        private ADefHelpDeskContext HelpDeskContext() =>
+            new(new DbContextOptionsBuilder<ADefHelpDeskContext>().UseSqlServer(GetConnectionString()).Options);
+
+        private async Task<bool> IsHelpDeskUserAsync(string email)
+        {
+            using var context = HelpDeskContext();
+            return await context.AdefHelpDeskUsers.AnyAsync(x => x.Username == email || x.Email == email);
+        }
+
+        /// <summary>Verified registration: the emailed code has not been entered yet.</summary>
+        private async Task<bool> IsWaitingForCodeAsync(string userName)
+        {
+            if (!new GeneralSettings(GetConnectionString()).VerifiedRegistration)
+            {
+                return false;
+            }
+
+            using var context = HelpDeskContext();
+            return await context.AdefHelpDeskUsers.AnyAsync(x => x.Username == userName && x.VerificationCode != null && x.VerificationCode != "");
+        }
+
         private ApplicationUser CreateUser()
         {
             try

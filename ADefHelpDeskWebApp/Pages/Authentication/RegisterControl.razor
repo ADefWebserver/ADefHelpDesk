@@ -146,7 +146,7 @@
             {
                 if (objRegisterStatus.requiresVerification)
                 {
-                    Message = "Account requires verification";
+                    Message = "Your account was created, but the verification email could not be sent. Please contact the help desk.";
                 }
                 else
                 {
@@ -168,7 +168,7 @@
             else
             {
                 UserCreated = true;
-                Message = "User Account Created";
+                Message = objRegisterStatus.requiresVerification ? objRegisterStatus.status : "User Account Created";
                 StateHasChanged();
                 return;
             }

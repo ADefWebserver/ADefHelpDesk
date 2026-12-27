@@ -40,6 +40,14 @@
                     <input asp-for="Input.Password" class="dx-input" autocomplete="current-password" aria-required="true" />
                     <span asp-validation-for="Input.Password" class="dx-field-error"></span>
                 </div>
+                @if (Model.AskVerificationCode)
+                {
+                    <div class="dx-field">
+                        <label asp-for="Input.VerificationCode">Verification code</label>
+                        <input asp-for="Input.VerificationCode" class="dx-input" autocomplete="one-time-code" />
+                        <span class="dx-help">The code is in the email we sent when you registered.</span>
+                    </div>
+                }
                 <label class="dx-check"><input asp-for="Input.RememberMe" /> Remember me</label>
                 <div>
                     <button id="login-submit" type="submit" class="dx-btn dx-btn-primary">Log in</button>

@@ -35,9 +35,8 @@ namespace AdefHelpDeskBase.Controllers
         #region public IActionResult Index()
         public IActionResult Index()
         {
-            string CurrentHostLocation = $"{this.Request.Scheme}://{this.Request.Host}{this.Request.PathBase}";
-            Response.Redirect(CurrentHostLocation);
-            return new EmptyResult();
+            // A local address: the host name of the request can be false
+            return LocalRedirect("~/");
         }
         #endregion
     }

@@ -48,6 +48,10 @@ else
                         <option value="@scope.Value">@scope.Text</option>
                     }
                 </select>
+                @if (Actor.IsSuperUser)
+                {
+                    <span class="dx-help">Management tools can change users, roles and settings. Use Administrator tools for everyday ticket work.</span>
+                }
             </div>
             <div class="dx-field">
                 <label for="tk-days">Expires</label>
@@ -83,7 +87,7 @@ else
                 <tr>
                     <td><strong>@token.Name</strong></td>
                     <td class="dx-mono">@token.Prefix</td>
-                    <td>@(token.Scope == McpScopes.Admin ? "Administrator tools" : "Customer tools")</td>
+                    <td>@(token.Scope == McpScopes.AdminManage ? "Administrator and management tools" : token.Scope == McpScopes.Admin ? "Administrator tools" : "Customer tools")</td>
                     <td>@(token.LastUsedUtc.HasValue ? token.LastUsedUtc.Value.ToLocalTime().ToString("d MMM") : "Never")</td>
                     <td>@(token.RevokedUtc.HasValue ? "Revoked" : token.ExpiresUtc <= DateTime.UtcNow ? "Expired" : token.ExpiresUtc.ToLocalTime().ToString("d MMM yyyy"))</td>
                     <td style="text-align: right">
@@ -178,6 +182,11 @@ else
         if (Actor.IsStaff)
         {
             Scopes.Add(new("Administrator tools", McpScopes.Admin));
+        }
+
+        if (Actor.IsSuperUser)
+        {
+            Scopes.Add(new("Administrator and management tools", McpScopes.AdminManage));
         }
 
         Tokens = await _Tokens.ListAsync(Actor);

@@ -192,6 +192,9 @@ namespace ADefHelpDeskWebApp.Classes
         } 
         #endregion
 
+        // Web pages (.htm, .html) are not allowed: a browser would run their scripts
+        public const string AllowedFilesMessage = "Only .png, .gif, .jpg, .jpeg, .doc, .docx, .xls, .xlsx, .pdf, .zip, .txt, .mp3, .eml files may be used.";
+
         #region public static bool ValidateFileExtension(string strFileExtension)
         public static bool ValidateFileExtension(string strFileExtension)
         {
@@ -210,9 +213,7 @@ namespace ADefHelpDeskWebApp.Classes
             colExtensions.Add("zip");
             colExtensions.Add("txt");
             colExtensions.Add("mp3");
-            colExtensions.Add("htm");
             colExtensions.Add("eml");
-            colExtensions.Add("html");
 
             var result = (from extension in colExtensions
                           where extension == strFileExtension

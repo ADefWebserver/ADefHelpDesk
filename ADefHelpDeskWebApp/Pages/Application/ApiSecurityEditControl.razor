@@ -52,6 +52,7 @@
                                 </td>
                                 <td>
                                     <RadzenTextBox @bind-Value="SelectedApiSecurity.password" style="width: 100%;" />
+                                    <small>At least @ApiSecurityController.MinimumPasswordLength characters. @(SelectedApiSecurity.id == -1 ? "Copy it now: it cannot be shown later." : "Leave empty to keep the current password.")</small>
                                 </td>
                             </tr>
                             <tr>
@@ -150,7 +151,7 @@
                                         <label for="Password" class="control-label">Password: </label>
                                     </td>
                                     <td>
-                                        <b>@SelectedApiSecurity.password</b>
+                                        <b>(not shown: only a hash is stored)</b>
                                     </td>
                                 </tr>
                             </tbody>
@@ -269,6 +270,7 @@
 
             if (Result.Success)
             {
+                SelectedApiSecurity.password = "";
                 dialogService.Close(SelectedApiSecurity);
             }
             else
