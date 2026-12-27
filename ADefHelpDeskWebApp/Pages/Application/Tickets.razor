@@ -57,8 +57,8 @@
                 <RadzenTextBox id="ticket-search" @bind-Value=@SearchString Placeholder="Ticket # or search text" data-ai-id="ticket-search-box" Style="width: 100%" />
             </div>
             <div class="dx-row" style="align-self: flex-end">
-                <button type="button" class="dx-btn dx-btn-dark" @onclick="@(() => LoadGrid(null))">Search</button>
-                <button type="button" class="dx-btn" @onclick="@(() => LoadGrid(new RadzenSplitButtonItem { Value = "Clear" }))">Clear</button>
+                <button type="button" class="dx-btn dx-btn-dark" @onclick="LoadGrid">Search</button>
+                <button type="button" class="dx-btn" @onclick="ClearSearch">Clear</button>
             </div>
         </div>
     </div>
@@ -226,7 +226,7 @@
 
         PopulateDropdowns();
         LoadLastSearchParameters();
-        LoadGrid(null);
+        LoadGrid();
     }
 
     private void PopulateDropdowns()
@@ -294,23 +294,21 @@
         }
     }
 
-    async void LoadGrid(RadzenSplitButtonItem item)
+    void ClearSearch()
     {
-        if (item != null)
-        {
-            if (item.Text == "Clear Search")
-            {
-                SearchString = "";
-                Status = "ALL";
-                Priority = "ALL";
-                AssignedRoleId = "0";
-                dtCreatedDate = null;
-                dtDueDate = null;
-                colAllTags = _CategoryTreeController.GetCategoryTree(!IsAdmin, false, new List<int>());
-                StateHasChanged();
-            }
-        }
+        SearchString = "";
+        Status = "ALL";
+        Priority = "ALL";
+        AssignedRoleId = "0";
+        dtCreatedDate = null;
+        dtDueDate = null;
+        colAllTags = _CategoryTreeController.GetCategoryTree(!IsAdmin, false, new List<int>());
 
+        LoadGrid();
+    }
+
+    async void LoadGrid()
+    {
         var filter = new LoadDataArgs();
         filter.Skip = 0;
         filter.Top = 10;
