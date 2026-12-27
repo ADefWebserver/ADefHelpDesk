@@ -26,79 +26,63 @@
 @inject ADefHelpDeskContext _ADefHelpDeskService
 @inject IHttpContextAccessor _httpContextAccessor
 @inject NavigationManager NavigationManager
-@if (!UserCreated)
-{
-    <h4>Register</h4>
-    @if (AllowRegistration)
+<div class="dx-auth dx-auth-single">
+    @if (!UserCreated)
     {
-        <table class="form-group" cellpadding="4" cellspacing="4">
-            <tbody>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Username: </label>
-                    </td>
-                    <td>
-                        <input id="Username" class="form-control" @bind="strUserName" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">First Name: </label>
-                    </td>
-                    <td>
-                        <input size="50" id="FirstName" class="form-control" @bind="strFirstName" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Last Name: </label>
-                    </td>
-                    <td>
-                        <input size="50" id="LastName" class="form-control" @bind="strLastName" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Email Address: </label>
-                    </td>
-                    <td>
-                        <input size="50" type="email" id="Email" class="form-control" @bind="strEmail" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Password: </label>
-                    </td>
-                    <td>
-                        <input type="password" id="Password" class="form-control" @bind="strPassword" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <button type="button" label="Register"
-                        class="btn btn-success"
-                        @onclick="CreateUser">
-                            Register
-                        </button>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
+        <section class="dx-card dx-stack">
+            <h1 class="dx-title">Register</h1>
+            @if (AllowRegistration)
+            {
+                <div class="dx-field">
+                    <label for="Username">Username</label>
+                    <input id="Username" class="dx-input" autocomplete="username" @bind="strUserName" />
+                </div>
+                <div class="dx-grid">
+                    <div class="dx-field">
+                        <label for="FirstName">First Name</label>
+                        <input id="FirstName" class="dx-input" autocomplete="given-name" @bind="strFirstName" />
+                    </div>
+                    <div class="dx-field">
+                        <label for="LastName">Last Name</label>
+                        <input id="LastName" class="dx-input" autocomplete="family-name" @bind="strLastName" />
+                    </div>
+                </div>
+                <div class="dx-field">
+                    <label for="Email">Email Address</label>
+                    <input type="email" id="Email" class="dx-input" autocomplete="email" @bind="strEmail" />
+                </div>
+                <div class="dx-field">
+                    <label for="Password">Password</label>
+                    <input type="password" id="Password" class="dx-input" autocomplete="new-password" @bind="strPassword" />
+                </div>
+                @if (Message != "" && !objRegisterStatus.isSuccessful)
+                {
+                    <div class="dx-note dx-note-error" role="alert"><span>@Message</span></div>
+                }
+                <div class="dx-row">
+                    <button type="button" class="dx-btn dx-btn-primary" @onclick="CreateUser">Register</button>
+                    <a href="Identity/Account/Login" style="font-weight: 600">I already have an account</a>
+                </div>
+            }
+            else
+            {
+                <div class="dx-note dx-note-error" role="alert"><span>Registration Not Allowed</span></div>
+                <div><a class="dx-btn" href="Identity/Account/Login">Log in</a></div>
+            }
+        </section>
     }
-    else
+    else if (Message != "")
     {
-        <h4 style="color:red">Registration Not Allowed</h4>
+        <section class="dx-card dx-stack">
+            <h1 class="dx-title">Register</h1>
+            <div class="dx-note @(objRegisterStatus.isSuccessful ? "dx-note-ok" : "dx-note-error")" role="status"><span>@Message</span></div>
+            @if (objRegisterStatus.isSuccessful)
+            {
+                <div><button type="button" class="dx-btn dx-btn-primary" @onclick="Continue">Continue</button></div>
+            }
+        </section>
     }
-}
-@if (@Message != "")
-{
-    <h4 style="color:red">@Message</h4>
-    @if (objRegisterStatus.isSuccessful)
-    {
-        <br />
-        <button type="button" class="btn btn-primary" @onclick="Continue">[Click Here To Continue]</button>
-    }
-}
+</div>
 
 @code {
     // RegisterStatus to return

@@ -12,121 +12,95 @@
 @inject UserManager<ApplicationUser> userManager
 @inject NavigationManager NavigationManager
 
-<h4>Profile</h4>
-<AuthorizeView>
-    <Authorized>
-        <table class="form-group" cellpadding="4" cellspacing="4">
-            <tbody>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Username: </label>
-                    </td>
-                    <td>
-                        <label class="control-label">@strUserName</label>
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">First Name: </label>
-                    </td>
-                    <td>
-                        <input size="50" id="FirstName" data-ai-id="profile-first-name" class="form-control" @bind="strFirstName" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Last Name: </label>
-                    </td>
-                    <td>
-                        <input size="50" id="LastName" data-ai-id="profile-last-name" class="form-control" @bind="strLastName" />
-                    </td>
-                </tr>
-                <tr>
-                    <td>
-                        <label for="Title" class="control-label" style="font-weight: bold">Email Address: </label>
-                    </td>
-                    <td>
-                        <input size="50" type="email" id="Email" data-ai-id="profile-email" class="form-control" @bind="strEmail" />
-                    </td>
-                </tr>
+<div class="dx-auth dx-auth-profile">
+    <h1 class="dx-title">Profile</h1>
+    <AuthorizeView>
+        <Authorized>
+            @if (Message != "")
+            {
+                <div class="dx-note @(MessageOk ? "dx-note-ok" : "dx-note-error")" role="status"><span>@Message</span></div>
+            }
+
+            <section class="dx-card dx-stack">
+                <h2 class="dx-h2">Your details</h2>
+                <div class="dx-field">
+                    <label for="Username">Username</label>
+                    <input id="Username" class="dx-input" readonly value="@strUserName" />
+                </div>
+                <div class="dx-grid">
+                    <div class="dx-field">
+                        <label for="FirstName">First Name</label>
+                        <input id="FirstName" data-ai-id="profile-first-name" class="dx-input" autocomplete="given-name" @bind="strFirstName" />
+                    </div>
+                    <div class="dx-field">
+                        <label for="LastName">Last Name</label>
+                        <input id="LastName" data-ai-id="profile-last-name" class="dx-input" autocomplete="family-name" @bind="strLastName" />
+                    </div>
+                </div>
+                <div class="dx-field">
+                    <label for="Email">Email Address</label>
+                    <input type="email" id="Email" data-ai-id="profile-email" class="dx-input" autocomplete="email" @bind="strEmail" />
+                </div>
+                @if (!hasPassword)
+                {
+                    <p class="dx-small" style="margin: 0">Set a password below before you update your details.</p>
+                }
+                <div class="dx-row">
+                    <button type="button" class="dx-btn dx-btn-primary" @onclick="UpdateUser">Update</button>
+                </div>
+            </section>
+
+            <section class="dx-card dx-stack">
+                <h2 class="dx-h2">Password</h2>
                 @if (hasPassword)
                 {
-                    <tr>
-                        <td>
-                            <label for="Title" class="control-label" style="font-weight: bold">Original Password: </label>
-                        </td>
-                        <td>
-                            <input type="password" id="Password" class="form-control" @bind="strOrginalPassword" />
-                        </td>
-                    </tr>
-                    <tr>
-                        <td>
-                            <label for="Title" class="control-label" style="font-weight: bold">New Password: </label>
-                        </td>
-                        <td>
-                            <input type="password" id="Password" class="form-control" @bind="strNewPassword" />
-                        </td>
-                    </tr>
+                    <div class="dx-grid">
+                        <div class="dx-field">
+                            <label for="OriginalPassword">Original Password</label>
+                            <input type="password" id="OriginalPassword" class="dx-input" autocomplete="current-password" @bind="strOrginalPassword" />
+                        </div>
+                        <div class="dx-field">
+                            <label for="NewPassword">New Password</label>
+                            <input type="password" id="NewPassword" class="dx-input" autocomplete="new-password" @bind="strNewPassword" />
+                        </div>
+                    </div>
                 }
                 else
                 {
-                    <tr>
-                        <td>
-                            <label for="Title" class="control-label" style="font-weight: bold">Set Password: </label>
-                        </td>
-                        <td>
-                            <input type="password" id="Password" class="form-control" @bind="strNewPassword" />
-                        </td>
-                    </tr>
+                    <div class="dx-field">
+                        <label for="NewPassword">Set Password</label>
+                        <input type="password" id="NewPassword" class="dx-input" autocomplete="new-password" @bind="strNewPassword" />
+                        <span class="dx-help">You signed in with another account and have no password here yet.</span>
+                    </div>
                 }
-                <tr>
-                    <td>
-                        <button type="button" label="Update"
-                                class="btn btn-success"
-                                @onclick="UpdateUser">
-                            Update
-                        </button>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
-        <br />
-        <!-- Display list of currentLogins -->
-        @if (currentLogins != null)
-        {
-            <table class="form-group" cellpadding="4" cellspacing="4">
-                <tbody>
-                    @if (currentLogins.Count > 0)
-                    {
-                        <tr>
-                            <td>
-                                <label for="Title" class="control-label" style="font-weight: bold">External Logins: </label>
-                            </td>
-                        </tr>
-                    }
+                <div class="dx-row">
+                    <button type="button" class="dx-btn" @onclick="SetPassword">Set password</button>
+                </div>
+            </section>
+
+            @if (currentLogins != null && currentLogins.Count > 0)
+            {
+                <section class="dx-card dx-stack">
+                    <h2 class="dx-h2">External Logins</h2>
                     @foreach (var login in currentLogins)
                     {
-                        <tr>
-                            <td>
-                                <label class="control-label">@login.LoginProvider</label>
-                            </td>
-                            <td>
-                                <button type="button" class="btn btn-danger" @onclick="() => ConfirmDelete(login)">Delete</button>
-                            </td>
-                        </tr>
+                        <div class="dx-row">
+                            <span style="flex: 1; font-weight: 600">@login.LoginProvider</span>
+                            <button type="button" class="dx-btn dx-btn-danger" @onclick="() => ConfirmDelete(login)">Delete</button>
+                        </div>
                     }
-                </tbody>
-            </table>
-        }
-    </Authorized>
-    <NotAuthorized>
-        <p>You're not signed in.</p>
-    </NotAuthorized>
-</AuthorizeView>
-@if (@Message != "")
-{
-    <h4 style="color:red">@Message</h4>
-}
+                </section>
+            }
+        </Authorized>
+        <NotAuthorized>
+            <section class="dx-card dx-stack">
+                <p style="margin: 0">You're not signed in.</p>
+                <div><a class="dx-btn dx-btn-primary" href="Identity/Account/Login">Log in</a></div>
+            </section>
+        </NotAuthorized>
+    </AuthorizeView>
+</div>
+
 @code {
     [CascadingParameter]
     private Task<AuthenticationState> authenticationStateTask { get; set; }
@@ -137,6 +111,78 @@
     private IList<UserLoginInfo> currentLogins;
 
     string Message = "";
+    bool MessageOk = false;
+
+    const string WeakPassword = "The password must contain at least one number and one non-alphanumeric character and the password must be at least 9 characters long.";
+
+    // Changes or sets the password only. The details are sent as they are saved now, not as typed.
+    private async Task SetPassword()
+    {
+        try
+        {
+            Message = "";
+            MessageOk = false;
+            string newPassword = (strNewPassword ?? "").Trim();
+
+            if (newPassword == "")
+            {
+                Message = "Enter the new password.";
+                return;
+            }
+
+            if (!UtilitySecurity.IsPasswordStrong(newPassword))
+            {
+                Message = WeakPassword;
+                return;
+            }
+
+            if (!hasPassword)
+            {
+                await AddPasswordAsync(newPassword);
+
+                if (hasPassword)
+                {
+                    strNewPassword = "";
+                    Message = "Your password was set.";
+                    MessageOk = true;
+                }
+
+                return;
+            }
+
+            if ((strOrginalPassword ?? "").Trim() == "")
+            {
+                Message = "Enter your original password.";
+                return;
+            }
+
+            DTOUser saved = UtilitySecurity.UserFromUserName(CurrentUser.Identity.Name, _configuration["ConnectionStrings:DefaultConnection"]);
+
+            ProfileStatus status = await _ProfileController.UpdateUser(new ProfileDTO
+            {
+                email = saved.email,
+                firstName = saved.firstName,
+                lastName = saved.lastName,
+                orginalpassword = strOrginalPassword,
+                password = newPassword,
+            }, CurrentUser.Identity.Name);
+
+            if (!status.isSuccessful)
+            {
+                Message = status.status;
+                return;
+            }
+
+            strOrginalPassword = "";
+            strNewPassword = "";
+            Message = "Your password was changed.";
+            MessageOk = true;
+        }
+        catch (Exception ex)
+        {
+            Message = ex.Message;
+        }
+    }
 
     string strUserName = "";
     string strFirstName = "";
@@ -180,37 +226,22 @@
         {
             Message = "";
 
+            MessageOk = false;
+
             if (!hasPassword)
             {
-                if (strNewPassword.Trim() == "")
-                {
-                    Message = "A Password is required to update your profile. Please enter a password.";
-                    StateHasChanged();
-                    return;
-                }
-
-                // Test that the password has a number and a non-alphanumeric character
-                if (!UtilitySecurity.IsPasswordStrong(strNewPassword.Trim()))
-                {
-                    Message = "The password must contain at least one number and one non-alphanumeric character and the password must be at least 9 characters long.";
-                    StateHasChanged();
-                    return;
-                }
-
-
-                // Add the password
-                await AddPasswordAsync(strNewPassword.Trim());
-
-                // Set the original password to the new password
-                strOrginalPassword = strNewPassword;
+                Message = "A Password is required to update your profile. Please set a password first.";
+                StateHasChanged();
+                return;
             }
 
             ProfileDTO objProfileDTO = new ProfileDTO();
             objProfileDTO.email = strEmail;
             objProfileDTO.firstName = strFirstName;
             objProfileDTO.lastName = strLastName;
-            objProfileDTO.orginalpassword = strOrginalPassword;
-            objProfileDTO.password = strNewPassword;
+            // The password has its own button
+            objProfileDTO.orginalpassword = "";
+            objProfileDTO.password = "";
 
             // ProfileStatus to return
             ProfileStatus objProfileStatus = new ProfileStatus();

@@ -1,58 +1,71 @@
 ﻿@page
 @model LoginModel
+@using ADefHelpDeskWebApp.Classes
+@inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 
 @{
     ViewData["Title"] = "Log in";
+
+    // The Register link is shown only when the site allows registration
+    bool allowRegistration = false;
+    try
+    {
+        allowRegistration = new GeneralSettings(Configuration.GetConnectionString("DefaultConnection")).AllowRegistration;
+    }
+    catch (Exception)
+    {
+        // The database is not set up yet: no link
+    }
+
+    bool hasExternal = (Model.ExternalLogins?.Count ?? 0) > 0;
 }
 
-<h1>@ViewData["Title"]</h1>
-<div class="row">
-    <div class="col-md-4">
-        <section>
-            <form id="account" method="post">
-                <h2>Use a local account to log in.</h2>
-                <hr />
-                <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
-                <div class="form-floating mb-4">
-                    <input asp-for="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
-                    <label asp-for="Input.Email" class="form-label">Email</label>
-                    <span asp-validation-for="Input.Email" class="text-danger"></span>
+<div class="dx-auth @(hasExternal ? "" : "dx-auth-single")">
+    @if (HttpContext.Request.Query["reason"] == "ask")
+    {
+        <div class="dx-note dx-note-info" role="note"><span>Please sign in to ask a question.</span></div>
+    }
+    <div class="dx-auth-grid">
+        <section class="dx-card dx-stack">
+            <h1 class="dx-title">Log in</h1>
+            <form id="account" method="post" class="dx-stack">
+                <div asp-validation-summary="ModelOnly" class="dx-note dx-note-error" role="alert"></div>
+                <div class="dx-field">
+                    <label asp-for="Input.Email">Email</label>
+                    <input asp-for="Input.Email" class="dx-input" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+                    <span asp-validation-for="Input.Email" class="dx-field-error"></span>
                 </div>
-                <div class="form-floating mb-4">
-                    <input asp-for="Input.Password" class="form-control" autocomplete="current-password" aria-required="true" placeholder="password" />
-                    <label asp-for="Input.Password" class="form-label">Password</label>
-                    <span asp-validation-for="Input.Password" class="text-danger"></span>
+                <div class="dx-field">
+                    <label asp-for="Input.Password">Password</label>
+                    <input asp-for="Input.Password" class="dx-input" autocomplete="current-password" aria-required="true" />
+                    <span asp-validation-for="Input.Password" class="dx-field-error"></span>
                 </div>
-                <div class="checkbox mb-3">
-                    <label asp-for="Input.RememberMe" class="form-label">
-                        <input class="form-check-input" asp-for="Input.RememberMe" />
-                        @Html.DisplayNameFor(m => m.Input.RememberMe)
-                    </label>
-                </div>
+                <label class="dx-check"><input asp-for="Input.RememberMe" /> Remember me</label>
                 <div>
-                    <button id="login-submit" type="submit" class="w-100 btn btn-lg btn-success">Log in</button>
+                    <button id="login-submit" type="submit" class="dx-btn dx-btn-primary">Log in</button>
                 </div>
+                @if (!hasExternal && allowRegistration)
+                {
+                    <p class="dx-muted" style="margin: 0">New here? <a href="~/registercontrol">Register</a></p>
+                }
             </form>
         </section>
-    </div>
-    <div class="col-md-6 col-md-offset-2">
-        <section>
-            @if ((Model.ExternalLogins?.Count ?? 0) > 0)
-            {
-                <h3>Use your social login</h3>
-                <hr />
-                <form id="external-account" asp-page="./ExternalLogin" asp-route-returnUrl="@Model.ReturnUrl" method="post" class="form-horizontal">
-                    <div>
-                        <p>
-                            @foreach (var provider in Model.ExternalLogins!)
-                            {
-                                <button type="submit" class="btn btn-primary" name="provider" value="@provider.Name" title="Log in using your @provider.DisplayName account">@provider.DisplayName</button>
-                            }
-                        </p>
-                    </div>
+        @if (hasExternal)
+        {
+            <section class="dx-card dx-stack">
+                <h2 class="dx-h2">Use your social login</h2>
+                <form id="external-account" asp-page="./ExternalLogin" asp-route-returnUrl="@Model.ReturnUrl" method="post" class="dx-stack">
+                    @foreach (var provider in Model.ExternalLogins!)
+                    {
+                        <button type="submit" class="dx-btn" name="provider" value="@provider.Name" title="Log in using your @provider.DisplayName account">@provider.DisplayName</button>
+                    }
                 </form>
-            }
-        </section>
+                @if (allowRegistration)
+                {
+                    <p class="dx-muted" style="margin: 0">New here? <a href="~/registercontrol">Register</a></p>
+                }
+            </section>
+        }
     </div>
 </div>
 

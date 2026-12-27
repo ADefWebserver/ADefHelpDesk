@@ -88,6 +88,27 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
             public bool RememberMe { get; set; }
         }
 
+        // Only the social logins that have a client ID set are offered,
+        // on the first visit and again after a failed sign-in
+        private async Task<IList<AuthenticationScheme>> ConfiguredExternalLoginsAsync()
+        {
+            var all = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+            var configured = new List<AuthenticationScheme>();
+            GeneralSettings settings = new GeneralSettings(GetConnectionString());
+
+            if (!string.IsNullOrWhiteSpace(settings.GoogleClientID) && all.FirstOrDefault(x => x.Name == "Google") is { } google)
+            {
+                configured.Add(google);
+            }
+
+            if (!string.IsNullOrWhiteSpace(settings.MicrosoftClientID) && all.FirstOrDefault(x => x.Name == "Microsoft") is { } microsoft)
+            {
+                configured.Add(microsoft);
+            }
+
+            return configured;
+        }
+
         public async Task OnGetAsync(string returnUrl = null)
         {
             if (!string.IsNullOrEmpty(ErrorMessage))
@@ -100,29 +121,7 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
             // Clear the existing external cookie to ensure a clean login process
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
 
-            var AllExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
-
-            // Only show the external login buttons if the client ID is set
-
-            ExternalLogins = new List<AuthenticationScheme>();
-
-            GeneralSettings GeneralSettings = new GeneralSettings(GetConnectionString());
-
-            if (GeneralSettings.GoogleClientID != null)
-            {
-                if (GeneralSettings.GoogleClientID.Trim().Length > 0)
-                {
-                    ExternalLogins.Add(AllExternalLogins.FirstOrDefault(x => x.Name == "Google"));
-                }
-            }
-
-            if (GeneralSettings.MicrosoftClientID != null)
-            {
-                if (GeneralSettings.MicrosoftClientID.Trim().Length > 0)
-                {
-                    ExternalLogins.Add(AllExternalLogins.FirstOrDefault(x => x.Name == "Microsoft"));
-                }
-            }
+            ExternalLogins = await ConfiguredExternalLoginsAsync();
 
             ReturnUrl = returnUrl;
         }
@@ -131,7 +130,7 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
         {
             returnUrl ??= Url.Content("~/");
 
-            ExternalLogins = (await _signInManager.GetExternalAuthenticationSchemesAsync()).ToList();
+            ExternalLogins = await ConfiguredExternalLoginsAsync();
 
             if (ModelState.IsValid)
             {

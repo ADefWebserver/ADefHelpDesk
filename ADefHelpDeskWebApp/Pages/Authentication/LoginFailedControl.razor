@@ -1,7 +1,11 @@
 ﻿@page "/loginfailedcontrol"
 @inject NavigationManager NavigationManager
-<h3>Login Failed</h3>
-<button type="button" class="btn btn-primary" @onclick="Continue">[Click Here To Continue]</button>
+<div class="dx-auth dx-auth-single">
+    <section class="dx-card dx-stack">
+        <h1 class="dx-title">Login Failed</h1>
+        <div><button type="button" class="dx-btn dx-btn-primary" @onclick="Continue">Try again</button></div>
+    </section>
+</div>
 
 @code {
     void Continue()
