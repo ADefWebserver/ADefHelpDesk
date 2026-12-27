@@ -374,7 +374,10 @@ namespace ADefHelpDeskWebApp
             app.UseHttpsRedirection();
             app.UseAccountPageAllowList();
             app.HideUploadedFiles();
-            app.UseStaticFiles();
+            // .vtt, the captions of the help videos, is not among the file types served by default
+            var fileTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+            fileTypes.Mappings[".vtt"] = "text/vtt";
+            app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = fileTypes });
             app.UseCookiePolicy();
 
             // Cross-origin access for /screen-help only, and only for sites listed in the knowledgebase
