@@ -18,6 +18,12 @@ namespace ADefHelpDeskWebApp.Classes
         public const string Customers = "customers";
         public const string Administrators = "administrators";
 
+        /// <summary>
+        /// Where the guides load their images from on GitHub, whose own image server often refuses them.
+        /// The site shows its own copies, in wwwroot/help/images. Keep the two the same.
+        /// </summary>
+        public const string PublicImages = "https://adefhelpdesk.com/uploads/help6/";
+
         private static readonly Dictionary<string, string> Files = new(StringComparer.OrdinalIgnoreCase)
         {
             [Customers] = "customer-guide.md",
@@ -47,7 +53,7 @@ namespace ADefHelpDeskWebApp.Classes
 
             using var reader = new StreamReader(file.CreateReadStream());
             string markdown = reader.ReadToEnd()
-                .Replace("](images/", "](help/images/")
+                .Replace($"]({PublicImages}", "](help/images/")
                 .Replace("](#", $"](help/{guide.ToLowerInvariant()}#");
 
             foreach (var other in Files)

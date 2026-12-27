@@ -23,11 +23,13 @@ Every request you make is kept as a **ticket** with its own number, so nothing g
 2. Enter a username, your name, your email address and a password. The password needs at least 12 characters.
 3. Select **Register**.
 
-![The Register page with a username, name, email address and password filled in](images/customer-register.png)
+![The Register page with a username, name, email address and password filled in](https://adefhelpdesk.com/uploads/help6/customer-register.png)
 
 Use your email address as your username: the **Log in** page asks for it in the **Email** box.
 
 Some help desks send a verification code by email. If yours does, the **Log in** page asks for the code the first time you log in.
+
+Each username and email address can be used once. If yours is already taken, you may have an account: ask the support team.
 
 If you don't see **Register**, your help desk creates accounts for you. Ask the support team for one.
 
@@ -37,11 +39,13 @@ If you don't see **Register**, your help desk creates accounts for you. Ask the 
 2. Enter your email address and password.
 3. Select **Log in**.
 
-![The Log in page](images/customer-login.png)
+![The Log in page](https://adefhelpdesk.com/uploads/help6/customer-login.png)
 
 If your organization uses Google or Microsoft sign-in, those buttons appear beside the form.
 
 After five wrong passwords your account is locked for 10 minutes. Wait, then try again.
+
+To leave, select **Log out** at the top right. Do this on a shared computer.
 
 ## Ask for help
 
@@ -61,7 +65,7 @@ Select **Home**. What you see depends on how your help desk is set up:
 5. Tick the topics on the right that fit your problem.
 6. Select **Save**.
 
-![The New Ticket form with a printer problem filled in](images/customer-ticket-form.png)
+![The New Ticket form with a printer problem filled in](https://adefhelpdesk.com/uploads/help6/customer-ticket-form.png)
 
 When you see **Saved**, your ticket is created. You also get an email with the ticket number and a link to the ticket.
 
@@ -72,11 +76,11 @@ You need to be logged in.
 1. Type your question in the box, or select the microphone and speak. Your browser may send your voice to its maker to turn it into text.
 2. Select **Ask**.
 
-![The question box, with one open ticket listed under it](images/customer-ask.png)
+![The question box, with one open ticket listed under it](https://adefhelpdesk.com/uploads/help6/customer-ask.png)
 
 The assistant looks through the help pages and answers. The page it used is shown under the answer.
 
-![An answer with numbered steps, and buttons to finish or send it to the team](images/customer-answer.png)
+![An answer with numbered steps, and buttons to finish or send it to the team](https://adefhelpdesk.com/uploads/help6/customer-answer.png)
 
 Then choose what happens next:
 
@@ -91,13 +95,13 @@ Then choose what happens next:
 
 You see your ticket number, and the answer comes by email. You can add more to the conversation while you wait.
 
-![A conversation that was sent to the Desktop Support team](images/customer-escalated.png)
+![A conversation that was sent to the Desktop Support team](https://adefhelpdesk.com/uploads/help6/customer-escalated.png)
 
 ### Let the assistant help on the page
 
 If you select **Show me on the page**, the assistant asks for your permission first. It can highlight things, move between pages and fill in fields. It can't see your passwords, other websites or other programs.
 
-![The permission question, with a box to tick and the Allow and No thanks buttons](images/customer-screen-help.png)
+![The permission question, with a box to tick and the Allow and No thanks buttons](https://adefhelpdesk.com/uploads/help6/customer-screen-help.png)
 
 Tick the box and select **Allow** to start. Permission lasts 30 minutes. Select **Stop** at any time to end it.
 
@@ -107,13 +111,13 @@ Tick the box and select **Allow** to start. Permission lasts 30 minutes. Select 
 - A message can have up to 4,000 characters.
 - A conversation you don't answer is closed after a while, usually 24 hours. Reply in it if you still need help.
 
-![The list of two open tickets when the limit is reached](images/customer-limit.png)
+![The list of two open tickets when the limit is reached](https://adefhelpdesk.com/uploads/help6/customer-limit.png)
 
 ## Follow your tickets
 
 Select **Existing Tickets**. The list shows your tickets with their status.
 
-![The Existing Tickets page with one active ticket](images/customer-tickets.png)
+![The Existing Tickets page with one active ticket](https://adefhelpdesk.com/uploads/help6/customer-tickets.png)
 
 | Status | Meaning |
 | --- | --- |
@@ -125,9 +129,11 @@ Select **Existing Tickets**. The list shows your tickets with their status.
 
 To find a ticket, type its number or a word from it in **Search** and select **Search**. **Clear** shows all your tickets again.
 
-Select the ticket number to open it. The **Info** tab shows the details.
+Search looks at the title of the ticket, not at the comments. You can also narrow the list with the boxes under the column titles, or by ticking tags on the right if your help desk uses them. A date in **Due** or **Created** shows tickets from that day on. Select a column title to sort. The help desk remembers your last search.
 
-![An open ticket with its status, priority and due date](images/customer-ticket-info.png)
+Select the ticket number to open it. The **Info** tab shows the details. Only the support team can change them: to correct something, add a comment.
+
+![An open ticket with its status, priority and due date](https://adefhelpdesk.com/uploads/help6/customer-ticket-info.png)
 
 ## Reply to the support team
 
@@ -136,11 +142,11 @@ Select the ticket number to open it. The **Info** tab shows the details.
 3. Write your reply. Add a file if you need to.
 4. Select **Save**.
 
-![The Comments tab with a question from the support team and the customer's reply](images/customer-ticket-comments.png)
+![The Comments tab with a question from the support team and the customer's reply](https://adefhelpdesk.com/uploads/help6/customer-ticket-comments.png)
 
-![Writing a new comment](images/customer-ticket-reply.png)
+![Writing a new comment](https://adefhelpdesk.com/uploads/help6/customer-ticket-reply.png)
 
-The support team gets an email when you add a comment.
+The support team gets an email when you add a comment. You can't change a comment after you save it. Add another one instead.
 
 ## Change your details or password
 
@@ -149,7 +155,7 @@ Select your name at the top right to open your profile.
 - To change your name or email address, edit it and select **Update**.
 - To change your password, enter the original and the new one, then select **Set password**.
 
-![The Profile page with your details and password](images/customer-profile.png)
+![The Profile page with your details and password](https://adefhelpdesk.com/uploads/help6/customer-profile.png)
 
 ## Use the help desk from your own AI app
 
@@ -159,7 +165,7 @@ If your help desk allows it, you see **MCP Tokens** in the menu. A token lets an
 2. Select **Create token**, then copy it. It is shown only once.
 3. In your AI app, add an MCP server with the **Customer address** from this page, and send the token as `Authorization: Bearer <token>`.
 
-![The MCP Tokens page after creating a token](images/customer-tokens.png)
+![The MCP Tokens page after creating a token](https://adefhelpdesk.com/uploads/help6/customer-tokens.png)
 
 Anyone who has the token can act as you. If you lose it, select **Revoke**.
 
@@ -167,7 +173,9 @@ Anyone who has the token can act as you. If you lose it, select **Revoke**.
 
 **I forgot my password.** Ask the support team to set a new one for you. You can change it afterwards in your profile.
 
-**I can't add a file.** Your help desk may not allow files, or may only allow them when you are logged in. Files over 10 MB, and web pages (`.htm`, `.html`), are refused.
+**I can't add a file.** Your help desk may not allow files, or may only allow them when you are logged in. Files can be up to 10 MB, and these types are accepted: `.png`, `.gif`, `.jpg`, `.jpeg`, `.doc`, `.docx`, `.xls`, `.xlsx`, `.pdf`, `.zip`, `.txt`, `.mp3` and `.eml`.
+
+**Can I send an email I received?** Yes. Save it as an `.eml` file and add it to a ticket or comment. Its text and attachments can then be read in the ticket.
 
 **I didn't get an email.** Look in your junk folder, then check the email address in your profile. Your ticket is still under **Existing Tickets**.
 
