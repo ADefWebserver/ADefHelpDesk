@@ -37,6 +37,12 @@ namespace ADefHelpDeskWebApp.Classes
         /// <summary>Set by tests only: receives (to, fromName, subject, body) and returns the error, or "".</summary>
         internal static Func<string, string, string, string, System.Threading.Tasks.Task<string>> TestSinkAsync;
 
+        /// <summary>
+        /// The longest one send may take. It must stay well below the time the outbox holds an email
+        /// for (Outbox.LeaseMinutes), otherwise another server could send the same email again.
+        /// </summary>
+        internal static TimeSpan SendTimeout = TimeSpan.FromSeconds(60);
+
         #region public static async Task<string> SendMailWithNameAsync(string DefaultConnection, string MailTo, string MailToDisplayName, string FromDisplayName, string Header, string Subject, string Body)
         /// <summary>
         /// Sends one email with a sender display name (the configured from-address is kept,
@@ -106,9 +112,19 @@ namespace ADefHelpDeskWebApp.Classes
                 }
 
                 smtpClient.EnableSsl = settings.SMTPSecure;
-                smtpClient.Timeout = 60000;
 
-                await smtpClient.SendMailAsync(message);
+                // SmtpClient.Timeout does not apply to the async methods, so the limit is set here
+                using var timeout = new System.Threading.CancellationTokenSource(SendTimeout);
+
+                try
+                {
+                    await smtpClient.SendMailAsync(message, timeout.Token).WaitAsync(SendTimeout + TimeSpan.FromSeconds(15));
+                }
+                catch (Exception ex) when (timeout.IsCancellationRequested && ex is OperationCanceledException or TimeoutException)
+                {
+                    return $"Error: the mail server did not answer within {(int)SendTimeout.TotalSeconds} seconds";
+                }
+
                 return "";
             }
             catch (Exception ex)

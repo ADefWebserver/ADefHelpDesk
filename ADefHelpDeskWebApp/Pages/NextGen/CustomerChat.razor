@@ -384,6 +384,7 @@ else
     DateTime? PairingUntil;
     Func<string, string, Task<string>> PageRunner;
     int PageRunnerTaskId;
+    DotNetObjectReference<CustomerChat> WebMcpPage;
 
     // The id of the message being sent. Kept for Try again, so the message is never saved twice.
     Guid PendingId = Guid.Empty;
@@ -542,15 +543,36 @@ else
         try
         {
             // WebMCP offers the same tools to the browser's own agent, only after consent
-            if ((await _Settings.GetAsync()).WebMcpEnabled)
+            if ((await _Settings.GetAsync()).WebMcpEnabled && Session != null)
             {
-                await JSRuntime.InvokeAsync<bool>("adhdWebMcp.register", AiName);
+                WebMcpPage ??= DotNetObjectReference.Create(this);
+                await JSRuntime.InvokeAsync<bool>("adhdWebMcp.register", AiName, WebMcpPage, (Session.UntilUtc - DateTime.UtcNow).TotalMilliseconds);
             }
         }
         catch (Exception)
         {
             // An unsupported browser shows no error
         }
+    }
+
+    /// <summary>
+    /// A tool call from the browser's own agent. The permission, its 30 minutes, the site's listing
+    /// and the WebMCP switch are checked on every call. Null means: no longer allowed.
+    /// </summary>
+    [JSInvokable]
+    public async Task<string> RunWebMcpToolAsync(string tool, string argumentsJson)
+    {
+        int taskId = PageRunnerTaskId;
+
+        if (PageRunner == null || Actor == null || !(await _Settings.GetAsync()).WebMcpEnabled || await _ScreenHelp.ActiveAsync(Actor, taskId) == null)
+        {
+            // The panel shows that the help has ended
+            await RefreshScreenHelpAsync();
+            StateHasChanged();
+            return null;
+        }
+
+        return await _ScreenHelp.InvokeAsync(Actor, taskId, tool, argumentsJson);
     }
 
     void ReleasePage()
@@ -622,6 +644,9 @@ else
             _PageToolHub.Unregister(PageRunnerTaskId, PageRunner);
             PageRunner = null;
         }
+
+        // After this the browser's agent gets "ended" for every call
+        WebMcpPage?.Dispose();
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -738,6 +763,12 @@ else
         // The message is saved unless it was refused before saving
         bool saved = result.Status is not (TurnStatus.TooLong or TurnStatus.Empty or TurnStatus.TooManyOpen or TurnStatus.DailyLimit
             or TurnStatus.NoTurnsLeft or TurnStatus.NotFound or TurnStatus.NotAvailable);
+
+        // A reply sent while another message is being answered is not saved: keep the text to send again
+        if (View != null && result.Status == TurnStatus.Busy)
+        {
+            saved = false;
+        }
 
         if (saved)
         {

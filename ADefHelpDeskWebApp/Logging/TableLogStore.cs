@@ -174,6 +174,36 @@ namespace ADefHelpDeskWebApp.Logging
                 return;
             }
 
+            // Announced before the deleted tickets are looked up: a delete either sees this write
+            // and waits for it, or this write sees the delete
+            var writing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _writing.TryAdd(writing, true);
+
+            try
+            {
+                await WriteRowsAsync(entries.Where(x => !IsDeleted(x)).ToList(), ct);
+            }
+            finally
+            {
+                _writing.TryRemove(writing, out _);
+                writing.SetResult();
+            }
+        }
+
+        // Tickets deleted by this server. Their rows may still wait in the log queue, or in a
+        // running AI answer, and must not come back. Ticket ids are never used again.
+        private readonly ConcurrentDictionary<int, bool> _deletedTickets = new();
+        private readonly ConcurrentDictionary<TaskCompletionSource, bool> _writing = new();
+
+        private bool IsDeleted(LogEntry entry) => entry switch
+        {
+            TicketLogEntry ticket => _deletedTickets.ContainsKey(ticket.TaskId),
+            AiLogEntry ai => _deletedTickets.ContainsKey(ai.TaskId),
+            _ => false,
+        };
+
+        private async Task WriteRowsAsync(IReadOnlyList<LogEntry> entries, CancellationToken ct)
+        {
             // A batch must stay inside one table and one partition, 100 rows at most.
             // Two rows with the same key in one batch are not allowed, so the last wins.
             var groups = entries.Select(ToEntity)
@@ -377,8 +407,15 @@ namespace ADefHelpDeskWebApp.Logging
 
         // ---- Delete and count ----------------------------------------------
 
+        /// <summary>
+        /// Deletes a ticket's rows for good: rows of the ticket that are still queued are dropped when
+        /// they are written, and writes that are under way are finished before the rows are deleted.
+        /// </summary>
         public async Task DeleteTicketAsync(int taskId, CancellationToken ct = default)
         {
+            _deletedTickets[taskId] = true;
+            await Task.WhenAll(_writing.Keys.Select(x => x.Task)).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
             foreach (var table in new[] { LogTable.TicketLog, LogTable.AiLog })
             {
                 var client = await ReadyTableAsync(table, ct);

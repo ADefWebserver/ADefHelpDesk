@@ -178,7 +178,9 @@ namespace ADefHelpDeskWebApp.Classes
     /// <summary>
     /// Runs once after start, when the database is up to date. Earlier versions kept an MD5 hash of
     /// the current password in ADefHelpDesk_Users, and could hold logins that never lock. Both
-    /// statements change nothing on a database that is already clean.
+    /// statements change nothing on a database that is already clean. They also kept attachments in
+    /// a public Azure Storage container; a site that was upgraded before the upgrade itself closed
+    /// that container gets it closed here.
     /// </summary>
     public sealed class SecurityCleanup : BackgroundService
     {
@@ -196,17 +198,30 @@ namespace ADefHelpDeskWebApp.Classes
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
         {
             await Task.Yield();
+            bool databaseDone = false;
+            TimeSpan wait = TimeSpan.FromSeconds(30);
 
             try
             {
                 while (!stoppingToken.IsCancellationRequested)
                 {
-                    if (_gate.IsReady && await TryRunAsync(stoppingToken))
+                    if (_gate.IsReady)
                     {
-                        return;
+                        databaseDone = databaseDone || await TryRunAsync(stoppingToken);
+
+                        if (databaseDone)
+                        {
+                            if (await TrySecureAttachmentsAsync(stoppingToken))
+                            {
+                                return;
+                            }
+
+                            // Storage that cannot be reached is tried less and less often, at least once an hour
+                            wait = TimeSpan.FromSeconds(Math.Min(3600, wait.TotalSeconds * 2));
+                        }
                     }
 
-                    await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken);
+                    await Task.Delay(wait, stoppingToken);
                 }
             }
             catch (OperationCanceledException)
@@ -225,6 +240,31 @@ namespace ADefHelpDeskWebApp.Classes
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _logger.LogWarning(ex, "The clean-up of old password hashes failed. It will be tried again.");
+                return false;
+            }
+        }
+
+        private async Task<bool> TrySecureAttachmentsAsync(CancellationToken ct)
+        {
+            string connection = "";
+
+            try
+            {
+                await using (var context = await _db.CreateDbContextAsync(ct))
+                {
+                    connection = context.Database.GetConnectionString() ?? "";
+                }
+
+                await FileUtility.MakeFilesContainerPrivateAsync(connection, ct);
+                return true;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                string message = $"The attachment container {FileUtility.FilesContainerName} could not be made private, so files in it may be readable by anyone. It will be tried again.";
+                _logger.LogError(ex, "{Message}", message);
+
+                // Administrators read the system log, not the server's
+                Log.InsertSystemLog(connection, "Security", "", message + " " + ex.GetBaseException().Message);
                 return false;
             }
         }

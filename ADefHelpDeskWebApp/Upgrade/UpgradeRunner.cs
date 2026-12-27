@@ -96,6 +96,12 @@ namespace ADefHelpDeskWebApp.Upgrade
                 _storage.Refresh();
             }
 
+            // ---- Attachments must not stay public
+            if (await SecureAttachmentsAsync(ct) is { } notSecured)
+            {
+                return notSecured;
+            }
+
             // ---- Copy and check the logs
             if (string.CompareOrdinal(UpgradeGate.DatabaseVersion(Connection), FinalVersion) < 0)
             {
@@ -174,6 +180,12 @@ namespace ADefHelpDeskWebApp.Upgrade
                 return new UpgradeResult(false, "Backup", "Please confirm that you have a backup of the database. The SQL log tables are deleted in this step and cannot be brought back.");
             }
 
+            // The last script marks the upgrade as finished, so this is checked again right before it
+            if (await SecureAttachmentsAsync(ct) is { } notSecured)
+            {
+                return notSecured;
+            }
+
             try
             {
                 await RunScriptsAsync(FinalVersion, null, ct);
@@ -185,6 +197,25 @@ namespace ADefHelpDeskWebApp.Upgrade
 
             _gate.Recheck();
             return new UpgradeResult(true, null, null);
+        }
+
+        // ---- Attachments ------------------------------------------------------
+
+        /// <summary>Removes public access from the attachment container. Null when that worked, or there is none.</summary>
+        private async Task<UpgradeResult?> SecureAttachmentsAsync(CancellationToken ct)
+        {
+            try
+            {
+                await FileUtility.MakeFilesContainerPrivateAsync(Connection, ct);
+                return null;
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                return new UpgradeResult(false, "Attachments",
+                    $"The Azure Storage container that holds the attachments ({FileUtility.FilesContainerName}) could not be made private, so files in it may be readable by anyone. " +
+                    "Check that the storage account can be reached and that its key is still valid (setting AzureStorageConnection in the table ADefHelpDesk_Settings). If attachments are no longer kept there, change the setting StorageFileType to FileSystem. Then run the upgrade again. " +
+                    "Nothing was deleted. Error: " + ex.GetBaseException().Message);
+            }
         }
 
         // ---- Scripts ----------------------------------------------------------

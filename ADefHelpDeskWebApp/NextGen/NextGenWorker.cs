@@ -104,32 +104,37 @@ namespace ADefHelpDeskWebApp.NextGen
 
         // ---- Outbox -----------------------------------------------------------
 
-        /// <summary>Claims due emails and sends them. Returns how many were handled.</summary>
-        public async Task<int> SendOutboxAsync(CancellationToken ct = default)
+        /// <summary>
+        /// Claims one due email, or returns null when there is none. Rows locked by another server
+        /// (or by a server that crashed less than 5 minutes ago) are skipped.
+        /// </summary>
+        private async Task<long?> ClaimEmailAsync(CancellationToken ct)
         {
-            var claimed = new List<long>();
             DateTime now = DateTime.UtcNow;
 
-            // Claim: rows locked by another server (or by a server that crashed less than 5 minutes ago) are skipped
-            await using (var conn = new SqlConnection(Connection))
-            {
-                await conn.OpenAsync(ct);
-                await using var cmd = new SqlCommand(@"
-UPDATE TOP (20) ADefHelpDesk_Outbox
+            await using var conn = new SqlConnection(Connection);
+            await conn.OpenAsync(ct);
+            await using var cmd = new SqlCommand(@"
+UPDATE TOP (1) ADefHelpDesk_Outbox
 SET LockedUntilUtc = @lock
 OUTPUT inserted.OutboxID
 WHERE State = 'Pending' AND NextAttemptUtc <= @now AND (LockedUntilUtc IS NULL OR LockedUntilUtc < @now)", conn);
-                cmd.Parameters.AddWithValue("@lock", now.AddMinutes(5));
-                cmd.Parameters.AddWithValue("@now", now);
-                await using var reader = await cmd.ExecuteReaderAsync(ct);
-                while (await reader.ReadAsync(ct))
-                {
-                    claimed.Add(reader.GetInt64(0));
-                }
-            }
+            cmd.Parameters.AddWithValue("@lock", now.AddMinutes(Outbox.LeaseMinutes));
+            cmd.Parameters.AddWithValue("@now", now);
+            return await cmd.ExecuteScalarAsync(ct) as long?;
+        }
 
-            foreach (long id in claimed)
+        /// <summary>Claims due emails and sends them. Returns how many were handled.</summary>
+        public async Task<int> SendOutboxAsync(CancellationToken ct = default)
+        {
+            int handled = 0;
+
+            // Each email is claimed just before it is sent. Claiming them all at once would let the
+            // locks of the last ones run out behind a slow mail server, and they would be sent twice.
+            while (handled < Outbox.MaxPerRound && await ClaimEmailAsync(ct) is { } id)
             {
+                handled++;
+
                 await using var context = await _db.CreateDbContextAsync(ct);
                 var row = await context.AdefHelpDeskOutbox.FirstOrDefaultAsync(x => x.OutboxId == id && x.State == OutboxState.Pending, ct);
                 if (row == null)
@@ -191,7 +196,7 @@ WHERE State = 'Pending' AND NextAttemptUtc <= @now AND (LockedUntilUtc IS NULL O
                 await context.SaveChangesAsync(ct);
             }
 
-            return claimed.Count;
+            return handled;
         }
 
         // ---- Idle conversations ------------------------------------------------

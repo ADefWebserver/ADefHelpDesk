@@ -102,9 +102,15 @@ namespace ADefHelpDeskWebApp.NextGen
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ADefHelpDeskContext,
             List<(AdefHelpDeskTaskDetails Detail, MessageAuthor Author, MessageThread Thread, Guid? ClientMessageId, string? SourcesJson)>> _pendingSideRows = new();
 
-        /// <summary>Saves the context, then the side rows of the messages added with AddMessage, in the caller's transaction.</summary>
+        /// <summary>
+        /// Saves the context, then the side rows of the messages added with AddMessage. Both saves
+        /// happen in the caller's transaction, or in one of their own, so that a message is never
+        /// left without the side row that says who wrote it.
+        /// </summary>
         public static async Task SaveMessagesAsync(ADefHelpDeskContext context, CancellationToken ct)
         {
+            await using var own = context.Database.CurrentTransaction == null ? await context.Database.BeginTransactionAsync(ct) : null;
+
             await context.SaveChangesAsync(ct);
 
             if (_pendingSideRows.TryGetValue(context, out var pending) && pending.Count > 0)
@@ -123,6 +129,11 @@ namespace ADefHelpDeskWebApp.NextGen
 
                 pending.Clear();
                 await context.SaveChangesAsync(ct);
+            }
+
+            if (own != null)
+            {
+                await own.CommitAsync(ct);
             }
         }
 

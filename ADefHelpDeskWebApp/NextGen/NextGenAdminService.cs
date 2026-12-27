@@ -201,6 +201,54 @@ namespace ADefHelpDeskWebApp.NextGen
         }
 
         /// <summary>
+        /// Tests the connection typed on the settings page, before it is used. When it passes it is
+        /// saved and its fingerprint remembered. When it fails the saved connection stays as it is.
+        /// The main switch is never changed, so customers notice nothing of a test.
+        /// </summary>
+        public async Task<AdminResult> TestAiAsync(HelpDeskActor actor, NextGenSettingsModel model, CancellationToken ct = default)
+        {
+            RequireSuperUser(actor);
+
+            if (Array.IndexOf(AiOptions.Providers, model.AiProvider) < 0)
+            {
+                return new AdminResult(false, "Choose OpenAI, Azure OpenAI or Anthropic.");
+            }
+
+            _settings.Refresh();
+            var saved = await _settings.GetAsync(ct);
+            bool newKey = !string.IsNullOrWhiteSpace(model.NewAiApiKey) && !saved.AiKeyFromConfiguration;
+
+            var candidate = new AiOptions(model.AiProvider, (model.AiModel ?? "").Trim(), (model.AiEndpoint ?? "").Trim(),
+                newKey ? model.NewAiApiKey.Trim() : saved.Ai.ApiKey);
+
+            var result = await _clients.TestAsync(candidate, ct);
+
+            if (!result.Ok)
+            {
+                if (candidate.Fingerprint() == saved.Ai.Fingerprint())
+                {
+                    // It is the saved connection that fails: the checks must say so
+                    await _settings.SetAsync(NextGenSettings.AiTestedFingerprint, "", ct);
+                    return new AdminResult(false, result.Message);
+                }
+
+                return new AdminResult(false, result.Message + " The connection was not saved.");
+            }
+
+            await _settings.SetAsync(NextGenSettings.AiProvider, candidate.Provider, ct);
+            await _settings.SetAsync(NextGenSettings.AiModel, candidate.Model, ct);
+            await _settings.SetAsync(NextGenSettings.AiEndpoint, candidate.Endpoint, ct);
+
+            if (newKey)
+            {
+                await _settings.SetAsync(NextGenSettings.AiApiKey, candidate.ApiKey, ct);
+            }
+
+            await _settings.SetAsync(NextGenSettings.AiTestedFingerprint, candidate.Fingerprint(), ct);
+            return new AdminResult(true, result.Message);
+        }
+
+        /// <summary>
         /// "Add this help desk": lists the help desk's own address as a site for screen
         /// help, by creating the customer page that holds it.
         /// </summary>

@@ -280,22 +280,19 @@ else if (Model != null)
         Message = "";
         StateHasChanged();
 
-        // The connection is saved first (with the mode as it is saved now), then tested
-        bool wanted = Model.Enabled;
-        Model.Enabled = false;
-        var saved = await _Admin.SaveAsync(Actor, Model);
+        // The connection is saved when it passes. The mode, and what else is typed on the page, stay as they are.
+        Show(await _Admin.TestAiAsync(Actor, Model));
 
-        if (!saved.Ok)
+        var saved = await _Admin.GetAsync(Actor);
+        Model.Enabled = saved.Enabled;
+        Model.AiTested = saved.AiTested;
+        Model.AiKeyIsSet = saved.AiKeyIsSet;
+
+        if (MessageOk)
         {
-            Show(saved);
-        }
-        else
-        {
-            Show(await _Admin.TestAiAsync(Actor));
+            Model.NewAiApiKey = "";
         }
 
-        Model = await _Admin.GetAsync(Actor);
-        Model.Enabled = wanted;
         Checks = await _Admin.CheckAsync(Actor);
         Busy = false;
     }

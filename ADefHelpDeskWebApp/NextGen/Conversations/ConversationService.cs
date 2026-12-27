@@ -297,6 +297,7 @@ namespace ADefHelpDeskWebApp.NextGen
             }
 
             string state;
+            DateTime? claim = null;
 
             await using (var context = await _db.CreateDbContextAsync(ct))
             {
@@ -306,43 +307,82 @@ namespace ADefHelpDeskWebApp.NextGen
                     return TurnResult.Of(TurnStatus.NotFound, "Ticket not found.");
                 }
 
-                var ai = owned.Value.Ai;
-                state = ai.State;
-
-                if (state == AiTicketState.Chatting)
+                if (owned.Value.Ai.State == AiTicketState.Chatting)
                 {
                     if (!options.Enabled)
                     {
                         return TurnResult.Of(TurnStatus.NotAvailable, ScreenText.NotAvailable, taskId);
                     }
 
+                    // The turn is claimed before the message is saved. A message that was saved while
+                    // another one was being answered would look answered, and never get its own answer.
+                    claim = await ClaimTurnAsync(context, taskId, ct);
+                }
+            }
+
+            try
+            {
+                await using var context = await _db.CreateDbContextAsync(ct);
+                var ai = await context.AdefHelpDeskAiTicket.AsNoTracking().FirstAsync(x => x.TaskId == taskId, ct);
+                state = ai.State;
+
+                if (state == AiTicketState.Chatting)
+                {
+                    if (claim == null)
+                    {
+                        // Another message is being answered. This one is not saved: the customer sends it again.
+                        return TurnResult.Of(TurnStatus.Busy, ScreenText.Busy, taskId, Math.Max(0, NextGenLimits.MaxTurns - ai.CustomerTurns));
+                    }
+
                     // Reaching 10 turns does not change the state: the customer chooses Solved or Send to the team
                     if (ai.CustomerTurns >= NextGenLimits.MaxTurns)
                     {
+                        await ReleaseTurnAsync(taskId, claim.Value);
                         return TurnResult.Of(TurnStatus.NoTurnsLeft, ScreenText.NoTurnsLeft, taskId);
                     }
 
                     if (await TurnsTodayAsync(context, actor.UserId, ct) >= options.DailyTurnsPerCustomer)
                     {
+                        await ReleaseTurnAsync(taskId, claim.Value);
                         return TurnResult.Of(TurnStatus.DailyLimit, ScreenText.DailyLimit, taskId, NextGenLimits.MaxTurns - ai.CustomerTurns);
                     }
                 }
 
-                // Save first: a dropped connection loses nothing
+                await using var transaction = await context.Database.BeginTransactionAsync(ct);
+                await LockTicketAsync(context, taskId, ct);
+
+                // Solve, escalate and time-out wait for these rows, so the message is saved in the state that was read
+                int unchanged = await context.Database.ExecuteSqlRawAsync(
+                    "UPDATE ADefHelpDesk_AiTicket SET LastActivityUtc = {0} WHERE TaskID = {1} AND State = {2}",
+                    new object[] { DateTime.UtcNow, taskId, state }, ct);
+
+                if (unchanged != 1)
+                {
+                    // The state changed in this very moment. Nothing was saved; sending again follows the new state.
+                    return TurnResult.Of(TurnStatus.Busy, ScreenText.Busy, taskId);
+                }
+
+                // Save before asking the AI: a dropped connection loses nothing
                 TicketLifecycle.AddMessage(context, taskId, actor.UserId, MessageAuthor.Customer, MessageThread.Customer,
                     MarkdownRenderer.TextToHtml(text), clientMessageId);
 
-                try
+                await TicketLifecycle.SaveMessagesAsync(context, ct);
+                await transaction.CommitAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                if (claim != null)
                 {
-                    await TicketLifecycle.SaveMessagesAsync(context, ct);
+                    await ReleaseTurnAsync(taskId, claim.Value);
                 }
-                catch (DbUpdateException)
+
+                if (ex is DbUpdateException)
                 {
+                    // The same client message id arrived twice at the same moment
                     return await RepeatAsync(actor, clientMessageId, ct) ?? TurnResult.Of(TurnStatus.Busy, ScreenText.Busy, taskId);
                 }
 
-                await context.Database.ExecuteSqlRawAsync(
-                    "UPDATE ADefHelpDesk_AiTicket SET LastActivityUtc = {0} WHERE TaskID = {1}", new object[] { DateTime.UtcNow, taskId }, ct);
+                throw;
             }
 
             Log.InsertLog(Connection, taskId, actor.UserId, $"{actor.UserName} inserted ticket detail.");
@@ -350,7 +390,7 @@ namespace ADefHelpDeskWebApp.NextGen
             switch (state)
             {
                 case AiTicketState.Chatting:
-                    return await AnswerTurnAsync(actor, taskId, ct);
+                    return await AnswerTurnAsync(actor, taskId, ct, claim);
 
                 case AiTicketState.Escalated:
                     // Saved as a comment; the team is notified; no turn is counted
@@ -460,14 +500,62 @@ namespace ADefHelpDeskWebApp.NextGen
 
             if (state != AiTicketState.Chatting)
             {
-                return TurnResult.Of(TurnStatus.Escalated, ScreenText.Escalated(taskId, options.AiName), taskId);
+                return Ended(taskId, state, options);
             }
 
             return await AnswerTurnAsync(actor, taskId, ct);
         }
 
-        /// <summary>Asks the AI for one answer to the conversation as it is saved now.</summary>
-        private async Task<TurnResult> AnswerTurnAsync(HelpDeskActor actor, int taskId, CancellationToken ct)
+        // ---- The claim on a turn ------------------------------------------------
+
+        /// <summary>
+        /// One answer at a time: the claim is one conditional update and expires after 120 seconds.
+        /// The returned time is what BusyUntilUtc holds while the claim is ours; null means the
+        /// conversation is busy, or no longer with the AI.
+        /// </summary>
+        private static async Task<DateTime?> ClaimTurnAsync(ADefHelpDeskContext context, int taskId, CancellationToken ct)
+        {
+            DateTime now = DateTime.UtcNow;
+            DateTime until = now.AddSeconds(120);
+
+            int claimed = await context.Database.ExecuteSqlRawAsync(
+                "UPDATE ADefHelpDesk_AiTicket SET BusyUntilUtc = {0} WHERE TaskID = {1} AND State = {2} AND (BusyUntilUtc IS NULL OR BusyUntilUtc < {3})",
+                new object[] { until, taskId, AiTicketState.Chatting, now }, ct);
+
+            return claimed == 1 ? until : null;
+        }
+
+        /// <summary>
+        /// Locks the ticket until the transaction ends. Solve, escalate and time-out change the ticket
+        /// first and the conversation second; locking in the same order avoids a deadlock with them.
+        /// </summary>
+        private static Task LockTicketAsync(ADefHelpDeskContext context, int taskId, CancellationToken ct) =>
+            context.Database.ExecuteSqlRawAsync(
+                "DECLARE @id int; SELECT @id = TaskID FROM ADefHelpDesk_Tasks WITH (UPDLOCK, HOLDLOCK) WHERE TaskID = {0}", new object[] { taskId }, ct);
+
+        /// <summary>Gives a claim back. A claim that is no longer ours is left alone.</summary>
+        private async Task ReleaseTurnAsync(int taskId, DateTime claim)
+        {
+            await using var context = await _db.CreateDbContextAsync(CancellationToken.None);
+            await context.Database.ExecuteSqlRawAsync(
+                "UPDATE ADefHelpDesk_AiTicket SET BusyUntilUtc = NULL WHERE TaskID = {0} AND BusyUntilUtc = {1}",
+                new object[] { taskId, claim }, CancellationToken.None);
+        }
+
+        /// <summary>The conversation is no longer with the AI. The page shows the notice of the new state.</summary>
+        private static TurnResult Ended(int taskId, string state, NextGenOptions options) => TurnResult.Of(TurnStatus.Escalated, state switch
+        {
+            AiTicketState.Solved => "You marked this as solved. Reply here if you still need help.",
+            AiTicketState.TimedOut => ScreenText.IdleClose,
+            _ => ScreenText.Escalated(taskId, options.AiName),
+        }, taskId);
+
+        /// <summary>
+        /// Asks the AI for one answer to the conversation as it is saved now. claim is the turn the
+        /// caller already claimed. The answer is saved only while that claim still holds: when the
+        /// conversation was solved, escalated or closed meanwhile, the answer is thrown away.
+        /// </summary>
+        private async Task<TurnResult> AnswerTurnAsync(HelpDeskActor actor, int taskId, CancellationToken ct, DateTime? claim = null)
         {
             var options = await _settings.GetAsync(ct);
             List<ChatTurn> turns;
@@ -475,17 +563,14 @@ namespace ADefHelpDeskWebApp.NextGen
 
             await using (var context = await _db.CreateDbContextAsync(ct))
             {
-                // One answer at a time: the claim is one conditional update and expires after 120 seconds
-                DateTime now = DateTime.UtcNow;
-                int claimed = await context.Database.ExecuteSqlRawAsync(
-                    "UPDATE ADefHelpDesk_AiTicket SET BusyUntilUtc = {0} WHERE TaskID = {1} AND State = {2} AND (BusyUntilUtc IS NULL OR BusyUntilUtc < {3})",
-                    new object[] { now.AddSeconds(120), taskId, AiTicketState.Chatting, now }, ct);
+                claim ??= await ClaimTurnAsync(context, taskId, ct);
 
-                if (claimed != 1)
+                if (claim == null)
                 {
                     return TurnResult.Of(TurnStatus.Busy, ScreenText.Busy, taskId);
                 }
 
+                DateTime now = DateTime.UtcNow;
                 turns = await TurnsAsync(context, taskId, ct);
                 screenOrigin = await context.AdefHelpDeskAiScreenSession.AsNoTracking()
                     .Where(x => x.TaskId == taskId && x.EndedUtc == null && x.UntilUtc > now)
@@ -503,16 +588,68 @@ namespace ADefHelpDeskWebApp.NextGen
                 // Handled below: failed calls do not count as turns
             }
 
-            await using (var context = await _db.CreateDbContextAsync(ct))
+            // A message that is not in English gets the fixed reply. It counts as a turn, because it cost an AI call.
+            string html = "";
+            var sources = new List<KbSource>();
+
+            if (reply is { IsEnglish: false })
             {
-                var ai = await context.AdefHelpDeskAiTicket.FirstAsync(x => x.TaskId == taskId, ct);
+                html = MarkdownRenderer.TextToHtml(ScreenText.NotEnglish);
+            }
+            else if (reply != null)
+            {
+                html = MarkdownRenderer.ToHtml(reply.AnswerMarkdown);
+
+                foreach (string path in reply.SourcePaths)
+                {
+                    var page = await _kb.ReadAsync(KbReader.Customer, path, ct);
+                    if (page != null)
+                    {
+                        sources.Add(new KbSource(page.Path, page.Title));
+                    }
+                }
+            }
+
+            for (int attempt = 0; ; attempt++)
+            {
+                await using var context = await _db.CreateDbContextAsync(ct);
+                await using var transaction = await context.Database.BeginTransactionAsync(ct);
+                await LockTicketAsync(context, taskId, ct);
+                var ai = await context.AdefHelpDeskAiTicket.FirstOrDefaultAsync(x => x.TaskId == taskId, ct);
+
+                if (ai == null)
+                {
+                    return TurnResult.Of(TurnStatus.NotFound, "Ticket not found.");
+                }
+
+                if (ai.State != AiTicketState.Chatting)
+                {
+                    // Solved, escalated or closed while the AI was thinking: nothing is saved or counted
+                    return Ended(taskId, ai.State, options);
+                }
+
+                if (ai.BusyUntilUtc != claim)
+                {
+                    // The claim ran out and another request has the turn
+                    return TurnResult.Of(TurnStatus.Busy, ScreenText.Busy, taskId);
+                }
 
                 if (reply == null)
                 {
                     ai.FailedTurns++;
                     ai.BusyUntilUtc = null;
                     bool second = ai.FailedTurns >= 2;
-                    await context.SaveChangesAsync(ct);
+
+                    try
+                    {
+                        await context.SaveChangesAsync(ct);
+                        await transaction.CommitAsync(ct);
+                    }
+                    catch (DbUpdateConcurrencyException) when (attempt < 5)
+                    {
+                        // The row changed since it was read: read it again and decide again
+                        continue;
+                    }
 
                     if (second)
                     {
@@ -524,28 +661,6 @@ namespace ADefHelpDeskWebApp.NextGen
                     return TurnResult.Of(TurnStatus.AiFailed, ScreenText.AiFailed, taskId, Math.Max(0, NextGenLimits.MaxTurns - ai.CustomerTurns));
                 }
 
-                // A message that is not in English gets the fixed reply. It counts as a turn, because it cost an AI call.
-                string html;
-                var sources = new List<KbSource>();
-
-                if (!reply.IsEnglish)
-                {
-                    html = MarkdownRenderer.TextToHtml(ScreenText.NotEnglish);
-                }
-                else
-                {
-                    html = MarkdownRenderer.ToHtml(reply.AnswerMarkdown);
-
-                    foreach (string path in reply.SourcePaths)
-                    {
-                        var page = await _kb.ReadAsync(KbReader.Customer, path, ct);
-                        if (page != null)
-                        {
-                            sources.Add(new KbSource(page.Path, page.Title));
-                        }
-                    }
-                }
-
                 TicketLifecycle.AddMessage(context, taskId, 0, MessageAuthor.Ai, MessageThread.Customer, html, null,
                     sources.Count > 0 ? JsonSerializer.Serialize(sources) : null);
 
@@ -555,7 +670,15 @@ namespace ADefHelpDeskWebApp.NextGen
                 ai.BusyUntilUtc = null;
                 ai.LastActivityUtc = DateTime.UtcNow;
 
-                await TicketLifecycle.SaveMessagesAsync(context, ct);
+                try
+                {
+                    await TicketLifecycle.SaveMessagesAsync(context, ct);
+                    await transaction.CommitAsync(ct);
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < 5)
+                {
+                    continue;
+                }
 
                 // Count the turn against the customer's day (UTC)
                 await context.Database.ExecuteSqlRawAsync(@"

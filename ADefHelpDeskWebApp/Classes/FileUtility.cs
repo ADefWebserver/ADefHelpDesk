@@ -69,6 +69,38 @@ public static class FileUtility
     }
     #endregion
 
+    #region public static async Task MakeFilesContainerPrivateAsync(string DefaultConnection, CancellationToken ct = default)
+    /// <summary>
+    /// Versions before 6 created the attachment container with public access. This removes it now,
+    /// instead of when the first file is opened. It does nothing when attachments are not kept in
+    /// Azure Storage or there is no container yet, and throws when the access could not be changed.
+    /// </summary>
+    public static async Task MakeFilesContainerPrivateAsync(string DefaultConnection, System.Threading.CancellationToken ct = default)
+    {
+        // Not GeneralSettings: that class answers a database error with empty settings, and the check would be skipped
+        string storageFileType = await SettingsTable.GetAsync(DefaultConnection, "StorageFileType", ct);
+        string storageConnection = await SettingsTable.GetAsync(DefaultConnection, "AzureStorageConnection", ct);
+
+        if (storageFileType != "AzureStorage" || string.IsNullOrWhiteSpace(storageConnection))
+        {
+            return;
+        }
+
+        // Someone is waiting for the answer: do not retry for minutes
+        var options = new BlobClientOptions();
+        options.Retry.MaxRetries = 2;
+        options.Retry.NetworkTimeout = TimeSpan.FromSeconds(20);
+
+        BlobContainerClient blobContainerClient =
+            new BlobServiceClient(storageConnection, options).GetBlobContainerClient(FilesContainerName);
+
+        if (await blobContainerClient.ExistsAsync(ct))
+        {
+            await blobContainerClient.SetAccessPolicyAsync(PublicAccessType.None, cancellationToken: ct);
+        }
+    }
+    #endregion
+
     #region public static string ContainedPath(string rootFolder, string relativePath)
     /// <summary>
     /// Returns the full path of relativePath inside rootFolder, or null when the

@@ -98,8 +98,8 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
                 }
                 catch (DbUpdateConcurrencyException)
                 {
-                    // More rows were added meanwhile. They are picked up on the next round.
-                    context.ChangeTracker.Clear();
+                    // This row changed meanwhile. It is picked up on the next round; the others are still saved.
+                    context.Entry(row).State = EntityState.Detached;
                 }
             }
 

@@ -73,7 +73,7 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
             {
                 var result = UserManagerController.SearchUsersMethod(new SearchParameters
                 {
-                    searchString = search ?? "", rowsPerPage = Math.Clamp(pageSize, 1, 100), pageNumber = Math.Max(page, 1),
+                    searchString = search ?? "", rowsPerPage = Math.Clamp(pageSize, 1, 100), pageNumber = Math.Max(page, 1) - 1,   // SearchUsersMethod counts from 0
                 }, _mcp.Connection);
 
                 return Task.FromResult<object?>(new { total = result.totalRows, users = result.userList.Select(Safe) });

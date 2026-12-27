@@ -20,6 +20,7 @@
 
     var helpDesk = new URL(script.src).origin;
     var storageKey = 'adhd-screen-help';
+    var resultKey = 'adhd-screen-help-result';
     var marker = '#adhd-help=';
     var stopped = false;
     var bar = null;
@@ -49,6 +50,30 @@
 
     function forget() {
         try { sessionStorage.removeItem(storageKey); } catch (error) { /* nothing */ }
+        keepResult(null);
+    }
+
+    // The result of a command stays here until the help desk has it. A command is run once: when
+    // the upload fails, or the command moved the customer to another page of this site before the
+    // upload was done, the same result is sent again.
+    var unsent = null;
+
+    function keepResult(item) {
+        unsent = item;
+        try {
+            if (item) {
+                sessionStorage.setItem(resultKey, JSON.stringify(item));
+            } else {
+                sessionStorage.removeItem(resultKey);
+            }
+        } catch (error) { /* it is still in memory */ }
+    }
+
+    function keptResult(commandId) {
+        if (!unsent) {
+            try { unsent = JSON.parse(sessionStorage.getItem(resultKey) || 'null'); } catch (error) { unsent = null; }
+        }
+        return unsent && unsent.commandId === commandId ? unsent : null;
     }
 
     function call(path, session, options) {
@@ -128,13 +153,38 @@
                 setTimeout(function () { loop(session, mine); }, command ? 500 : 50);
                 return;
             }
-            seen[command.commandId] = true;
-            var result = window.adhdPageTools.run(command.tool, command.arguments || {});
+            var item = keptResult(command.commandId);
+            if (!item) {
+                item = { commandId: command.commandId, result: window.adhdPageTools.run(command.tool, command.arguments || {}) };
+                keepResult(item);
+            }
             return call('result', session, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ commandId: command.commandId, result: result })
-            }).then(function () { loop(session, mine); });
+                body: JSON.stringify(item)
+            }).then(function (response) {
+                if (stopped || mine !== generation) {
+                    return;
+                }
+                if (response.status === 403) {
+                    end(session, false);
+                    return;
+                }
+                if (response.ok) {
+                    seen[command.commandId] = true;
+                    keepResult(null);
+                    loop(session, mine);
+                    return;
+                }
+                if (response.status >= 400 && response.status < 500 && !item.refused) {
+                    // The help desk will never take this answer: tell it so, instead of asking forever
+                    keepResult({ commandId: command.commandId, refused: true, result: { ok: false, error: 'The page\'s answer could not be sent.' } });
+                }
+                setTimeout(function () { loop(session, mine); }, 2000);
+            }, function () {
+                // The upload did not arrive. The command is asked for again, and its kept result sent.
+                setTimeout(function () { loop(session, mine); }, 2000);
+            });
         }).catch(function () {
             // The help desk could not be reached: try again in a while
             setTimeout(function () { loop(session, mine); }, 5000);

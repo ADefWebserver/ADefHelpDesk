@@ -23,6 +23,10 @@ namespace ADefHelpDeskWebApp.NextGen
         /// <summary>Retry waits in minutes after the first, second, third and fourth failure. The fifth failure is final.</summary>
         public static readonly int[] RetryMinutes = { 1, 5, 30, 120 };
         public const int MaxAttempts = 5;
+        /// <summary>How long one server holds the email it is sending. Longer than Email.SendTimeout.</summary>
+        public const int LeaseMinutes = 5;
+        /// <summary>How many emails one round of the worker sends at most.</summary>
+        public const int MaxPerRound = 20;
 
         /// <summary>
         /// Adds an email to the context (the caller saves). The dedupe key is unique:
