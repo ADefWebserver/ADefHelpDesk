@@ -31,7 +31,7 @@ How to set up ADefHelpDesk, work on tickets and run the AI assistant.
 
 ## Install
 
-You need a SQL Server database and storage for the logs: an Azure Storage account, or Azurite, the free emulator. The [README on GitHub](https://github.com/ADefWebserver/ADefHelpDesk#readme) covers deploying to Azure, running on your own server and upgrading from version 5.
+You need a SQL Server database and storage for the logs: an Azure Storage account, or Azurite, the free emulator. The [README on GitHub](https://github.com/ADefWebserver/ADefHelpDesk#readme) covers deploying to Azure and links to the pages on configuration and upgrading.
 
 Open the site after you deploy it. The wizard starts by itself.
 
