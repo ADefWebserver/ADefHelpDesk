@@ -1,4 +1,4 @@
-@using ADefHelpDeskWebApp.Logging
+﻿@using ADefHelpDeskWebApp.Logging
 @using ADefHelpDeskWebApp.Upgrade
 @inject IConfiguration _configuration
 @inject UpgradeRunner _UpgradeRunner
@@ -12,101 +12,117 @@
 {
     <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="margin-bottom: 20px" />
 }
-
-@if (Stage == "Ask")
+else
 {
-    <h4>@(IsInstall ? "Set up log storage" : "Upgrade to version " + UpgradeGate.CodeVersion)</h4>
-    <p>
-        Logs are kept in Azure Table Storage, not in the SQL database.
+    <h1 class="dx-title" style="margin-bottom: 18px">@(IsInstall ? "Set up log storage" : "Upgrade to version " + UpgradeGate.CodeVersion)</h1>
+    <div class="dx-row" style="align-items: flex-start; gap: 28px">
         @if (!IsInstall)
         {
-            <span>Your existing logs are copied there first. Nothing is deleted until the copy has been checked.</span>
-        }
-    </p>
-
-    @if (!string.IsNullOrEmpty(ErrorMessage))
-    {
-        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
-    }
-
-    @if (_LogStorageSettings.FromConfiguration)
-    {
-        <p><b>Log storage:</b> supplied by the host configuration (ConnectionStrings:LogTables).</p>
-    }
-    else
-    {
-        <div style="margin-bottom: 15px">
-            <RadzenLabel Text="Azure Storage connection string" Component="LogStorage" />
-            <RadzenPassword @bind-Value=@StorageConnection Name="LogStorage" Style="width: 100%" AutoComplete="false"
-                            Placeholder="@(HasSavedConnection ? "Already saved. Leave empty to keep it." : "DefaultEndpointsProtocol=https;AccountName=...")" />
-            <small>
-                An Azure Storage account, or Azurite, the free local emulator
-                (for Azurite on this computer enter <code>UseDevelopmentStorage=true</code>).
-            </small>
-        </div>
-    }
-
-    @if (!IsInstall)
-    {
-        <div style="margin-bottom: 15px">
-            <RadzenLabel Text="Time zone of the existing log times" Component="LogZone" />
-            <RadzenDropDown @bind-Value=@ZoneId Name="LogZone" Data=@Zones TextProperty="DisplayName" ValueProperty="Id"
-                            TValue="string" Disabled="@ZoneLocked" Style="width: 100%" />
-            <small>
-                @if (ZoneLocked)
+            <ol class="dx-steps dx-steps-vertical" aria-label="Steps">
+                @for (int i = 0; i < StepNames.Length; i++)
                 {
-                    <span>An earlier upgrade started with this time zone. It cannot be changed now.</span>
+                    int index = i;
+                    <li class="@(index < StepIndex ? "dx-step-done" : index == StepIndex ? "dx-step-now" : "")" aria-current="@(index == StepIndex ? "step" : null)">
+                        <span class="dx-step-no">@(index + 1)</span>@StepNames[index]
+                    </li>
+                }
+            </ol>
+        }
+        <section class="dx-card" style="flex: 1 1 420px; margin-top: 0">
+            @if (Stage == "Ask")
+            {
+                <h2 class="dx-h2">Where should logs be kept?</h2>
+                <p class="dx-muted">
+                    Logs are kept in Azure Table Storage, not in the SQL database.
+                    @if (!IsInstall)
+                    {
+                        <span>Your existing logs are copied there first. Nothing is deleted until the copy has been checked.</span>
+                    }
+                </p>
+
+                @if (!string.IsNullOrEmpty(ErrorMessage))
+                {
+                    <div class="dx-note dx-note-error" role="alert" style="margin-bottom: 14px"><span>@ErrorMessage</span></div>
+                }
+
+                @if (_LogStorageSettings.FromConfiguration)
+                {
+                    <div class="dx-note dx-note-ok" style="margin-bottom: 14px"><span>Log storage is supplied by the host configuration (ConnectionStrings:LogTables).</span></div>
                 }
                 else
                 {
-                    <span>Old log times were saved in the server's local time. This is the server's time zone now; change it if the server used another one.</span>
+                    <div class="dx-field" style="margin-bottom: 14px">
+                        <label for="LogStorage">Azure Storage connection string</label>
+                        <RadzenPassword @bind-Value=@StorageConnection Name="LogStorage" id="LogStorage" Style="width: 100%" AutoComplete="false"
+                                        Placeholder="@(HasSavedConnection ? "Already saved. Leave empty to keep it." : "DefaultEndpointsProtocol=https;AccountName=...")" />
+                        <span class="dx-help">
+                            An Azure Storage account, or Azurite, the free local emulator
+                            (for Azurite on this computer enter <code>UseDevelopmentStorage=true</code>).
+                        </span>
+                    </div>
                 }
-            </small>
-        </div>
-    }
 
-    <RadzenButton Text="@(IsInstall ? "Continue" : "Start the upgrade")" Icon="play_arrow" Click="@Start" />
-}
+                @if (!IsInstall)
+                {
+                    <div class="dx-field" style="margin-bottom: 14px">
+                        <label for="LogZone">Time zone of the existing log times</label>
+                        <RadzenDropDown @bind-Value=@ZoneId Name="LogZone" id="LogZone" Data=@Zones TextProperty="DisplayName" ValueProperty="Id"
+                                        TValue="string" Disabled="@ZoneLocked" Style="width: 100%" />
+                        <span class="dx-help">
+                            @if (ZoneLocked)
+                            {
+                                <span>An earlier upgrade started with this time zone. It cannot be changed now.</span>
+                            }
+                            else
+                            {
+                                <span>Old log times were saved in the server's local time. This is the server's time zone now; change it if the server used another one.</span>
+                            }
+                        </span>
+                    </div>
+                }
 
-@if (Stage == "Running")
-{
-    <h4>@ProgressStep</h4>
-    @if (ProgressTotal > 0)
-    {
-        <RadzenProgressBar Value="@ProgressPercent" ShowValue="true" Style="margin-bottom: 10px" />
-        <p>@ProgressDone.ToString("N0") of @ProgressTotal.ToString("N0")</p>
-    }
-    else
-    {
-        <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="margin-bottom: 20px" />
-    }
-    <p>You can close this page. The upgrade continues from where it stopped the next time a Super Administrator opens the site.</p>
-}
+                <button type="button" class="dx-btn dx-btn-primary" @onclick="Start">@(IsInstall ? "Continue" : "Start upgrade")</button>
+            }
 
-@if (Stage == "Backup")
-{
-    <h4>All logs were copied and checked</h4>
-    <p>
-        The last step deletes the two log tables from the SQL database. <b>This cannot be undone.</b>
-        Please make a backup of the database first.
-    </p>
-    @if (!string.IsNullOrEmpty(ErrorMessage))
-    {
-        <div class="alert alert-danger" role="alert">@ErrorMessage</div>
-    }
-    <div style="margin-bottom: 15px">
-        <RadzenCheckBox @bind-Value=@BackupConfirmed Name="BackupConfirmed" TValue="bool" />
-        <RadzenLabel Text="I have a backup of the database" Component="BackupConfirmed" Style="margin-left: 8px; vertical-align: middle" />
+            @if (Stage == "Running")
+            {
+                <h2 class="dx-h2" style="margin-bottom: 12px">@ProgressStep</h2>
+                @if (ProgressTotal > 0)
+                {
+                    <RadzenProgressBar Value="@ProgressPercent" ShowValue="true" Style="margin-bottom: 10px" />
+                    <p>@ProgressDone.ToString("N0") of @ProgressTotal.ToString("N0")</p>
+                }
+                else
+                {
+                    <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="margin-bottom: 20px" />
+                }
+                <p class="dx-muted" style="margin: 0">You can close this page. The upgrade continues from where it stopped the next time a Super Administrator opens the site.</p>
+            }
+
+            @if (Stage == "Backup")
+            {
+                <h2 class="dx-h2">All logs were copied and checked</h2>
+                <p>
+                    The last step deletes the two log tables from the SQL database. <b>This cannot be undone.</b>
+                    Please make a backup of the database first.
+                </p>
+                @if (!string.IsNullOrEmpty(ErrorMessage))
+                {
+                    <div class="dx-note dx-note-error" role="alert" style="margin-bottom: 14px"><span>@ErrorMessage</span></div>
+                }
+                <label class="dx-check" style="margin-bottom: 14px"><input type="checkbox" @bind="BackupConfirmed" /> I have a backup of the database</label>
+                <div><button type="button" class="dx-btn dx-btn-primary" disabled="@(!BackupConfirmed)" @onclick="Finish">Finish the upgrade</button></div>
+            }
+
+            @if (Stage == "Failed")
+            {
+                <h2 class="dx-h2" style="margin-bottom: 12px">The upgrade stopped</h2>
+                <div class="dx-note dx-note-error" role="alert" style="margin-bottom: 14px"><span>@ErrorMessage</span></div>
+                <p>Nothing was deleted. You can try again; the upgrade continues from where it stopped.</p>
+                <button type="button" class="dx-btn dx-btn-primary" @onclick="Retry">Try again</button>
+            }
+        </section>
     </div>
-    <RadzenButton Text="Finish the upgrade" Icon="done" Disabled="@(!BackupConfirmed)" Click="@Finish" />
-}
-
-@if (Stage == "Failed")
-{
-    <h4>The upgrade stopped</h4>
-    <div class="alert alert-danger" role="alert">@ErrorMessage</div>
-    <p>Nothing was deleted. You can try again; the upgrade continues from where it stopped.</p>
-    <RadzenButton Text="Try again" Icon="refresh" Click="@Retry" />
 }
 
 @code {
@@ -128,6 +144,16 @@
     bool BackupConfirmed = false;
 
     string ProgressStep = "Starting...";
+
+    static readonly string[] StepNames = { "Storage and time zone", "Prepare the database", "Copy logs", "Confirm backup", "Done" };
+
+    int StepIndex => Stage switch
+    {
+        "Ask" => 0,
+        "Backup" => 3,
+        "Running" => ProgressTotal > 0 ? 2 : 1,
+        _ => 0,
+    };
     long ProgressDone = 0;
     long ProgressTotal = 0;
     double ProgressPercent => ProgressTotal > 0 ? Math.Round(100.0 * ProgressDone / ProgressTotal, 1) : 0;

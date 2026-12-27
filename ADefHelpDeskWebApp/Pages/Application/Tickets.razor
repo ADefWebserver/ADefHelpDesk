@@ -39,29 +39,31 @@
 @if (@IsAuthenticated)
 {
     <h4 style="color:red">@Message</h4>
-    <div>
-        <p>
-            <RadzenSplitButton Click=@(args => LoadGrid(args)) Text="Search" Icon="search" Style="margin-bottom: 20px;">
-                <ChildContent>
-                    <RadzenSplitButtonItem Text="Clear Search" Value="Clear" />
-                </ChildContent>
-            </RadzenSplitButton> <RadzenTextBox @bind-Value=@SearchString Placeholder="Ticket # Or Search Text" data-ai-id="ticket-search-box" />
-            @if (IsAdmin)
-            {
-                @* Staff start with the tickets of their own roles. Nobody loses access: one click shows every ticket. *@
-                <span style="margin-left: 20px" data-ai-id="ticket-department-filter">
-                    <RadzenSelectBar @bind-Value=@MyDepartments TValue="bool" Change="@(async _ => await grid.Reload())">
-                        <Items>
-                            <RadzenSelectBarItem Text="My departments" Value="true" />
-                            <RadzenSelectBarItem Text="All tickets" Value="false" />
-                        </Items>
-                    </RadzenSelectBar>
-                </span>
-            }
-        </p>
+    <div class="dx-page-head">
+        <h1 class="dx-title">Tickets</h1>
+        @if (IsAdmin)
+        {
+            @* Staff start with the tickets of their own roles. Nobody loses access: one click shows every ticket. *@
+            <div class="dx-seg" role="group" aria-label="Which tickets" data-ai-id="ticket-department-filter">
+                <button type="button" class="dx-btn" aria-pressed="@(MyDepartments ? "true" : "false")" @onclick="@(() => ShowDepartments(true))">My departments</button>
+                <button type="button" class="dx-btn" aria-pressed="@(MyDepartments ? "false" : "true")" @onclick="@(() => ShowDepartments(false))">All tickets</button>
+            </div>
+        }
+    </div>
+    <div class="dx-card" style="margin-bottom: 18px">
+        <div class="dx-row">
+            <div class="dx-field" style="flex: 1 1 260px">
+                <label for="ticket-search">Search</label>
+                <RadzenTextBox id="ticket-search" @bind-Value=@SearchString Placeholder="Ticket # or search text" data-ai-id="ticket-search-box" Style="width: 100%" />
+            </div>
+            <div class="dx-row" style="align-self: flex-end">
+                <button type="button" class="dx-btn dx-btn-dark" @onclick="@(() => LoadGrid(null))">Search</button>
+                <button type="button" class="dx-btn" @onclick="@(() => LoadGrid(new RadzenSplitButtonItem { Value = "Clear" }))">Clear</button>
+            </div>
+        </div>
     </div>
     <div class="row">
-        <div class="col-xl-10 col-lg-10 py-2">
+        <div class="@(colAllTags.Count > 0 ? "col-xl-10 col-lg-10 py-2" : "col-12 py-2")">
             <RadzenDataGrid @ref="grid" Data="@_TaskSearchResult.taskList" Count="@count" data-ai-id="ticket-list" data-ai-label="Your tickets"
                         TItem="DTOTask" LoadData="@LoadData" FilterMode="FilterMode.Simple"
                         PageSizeOptions="@pageSizeOptions" AllowFiltering="true"
@@ -74,6 +76,9 @@
                         </Template>
                     </RadzenDataGridColumn>
                     <RadzenDataGridColumn TItem="DTOTask" Property="status" Title="Status" Sortable=true Width="50px">
+                        <Template Context="data">
+                            <span class="dx-pill @(data.status == "New" ? "dx-pill-new" : data.status == "Active" ? "dx-pill-active" : data.status == "Resolved" ? "dx-pill-resolved" : "")">@data.status</span>
+                        </Template>
                         <FilterTemplate>
                             <RadzenDropDown Data=@statusDropdown @bind-Value=@Status
                                         TextProperty="ItemLabel"
@@ -99,16 +104,20 @@
                             <RadzenDatePicker @bind-Value=@dtCreatedDate DateFormat="d" />
                         </FilterTemplate>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="DTOTask" Property="assignedRoleName" Title="Assigned" Sortable=true Width="50px">
+                    <RadzenDataGridColumn TItem="DTOTask" Property="assignedRoleName" Title="Assigned" Sortable=true Width="90px">
                         <Template Context="data">
                             @data.assignedRoleName
                             @if (data.aiState == "Escalated")
                             {
-                                <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="AI follows up" Style="margin-left: 4px" title="This ticket started as a conversation with the AI. Open it and use the AI tab to tell the AI the answer." />
+                                <span class="dx-pill dx-pill-ai" style="margin-left: 4px" title="This ticket started as a conversation with the AI. Open it and use the AI tab to tell the AI the answer.">AI follows up</span>
                             }
                             else if (data.aiState == "Chatting")
                             {
-                                <RadzenBadge BadgeStyle="BadgeStyle.Light" Text="AI is answering" Style="margin-left: 4px" />
+                                <span class="dx-pill" style="margin-left: 4px">Chatting</span>
+                            }
+                            else if (data.aiState == "Solved")
+                            {
+                                <span class="dx-pill dx-pill-ok" style="margin-left: 4px">Solved</span>
                             }
                         </Template>
                         <FilterTemplate>
@@ -118,7 +127,7 @@
                                         Style="width:300px" />
                         </FilterTemplate>
                     </RadzenDataGridColumn>
-                    <RadzenDataGridColumn TItem="DTOTask" Property="requesterName" Filterable=false Title="Requester" Sortable=false Width="50px" />
+                    <RadzenDataGridColumn TItem="DTOTask" Property="requesterName" Filterable=false Title="Requester" Sortable=false Width="60px" />
                     <RadzenDataGridColumn TItem="DTOTask" Property="description" Filterable=false Title="Description" Sortable=false Width="100px" />
                 </Columns>
             </RadzenDataGrid>
@@ -155,6 +164,12 @@
     private bool IsAuthenticated = false;
     private bool IsAdmin = false;
     private bool MyDepartments = true;
+
+    async Task ShowDepartments(bool mine)
+    {
+        MyDepartments = mine;
+        await grid.Reload();
+    }
     private System.Security.Claims.ClaimsPrincipal CurrentUser;
     private DTOUser objCurrentUser = new DTOUser() { userId = -1 };
     private RadzenDataGrid<DTOTask> grid;
@@ -429,7 +444,7 @@
             {
                 DTOTask dialogResult = await DialogService.OpenAsync<TicketEditControl>($"Edit Ticket # {SelectedTask.taskId}",
                 new Dictionary<string, object>() { { "SelectedTask", SelectedTask } },
-                new DialogOptions() { Width = "650px" });
+                new DialogOptions() { Width = "min(1120px, 96vw)" });
 
                 if (dialogResult != null)
                 {

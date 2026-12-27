@@ -1,4 +1,4 @@
-using AdefHelpDeskBase.Models.DataContext;
+﻿using AdefHelpDeskBase.Models.DataContext;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Testcontainers.Azurite;
@@ -23,7 +23,12 @@ public sealed class SqlServerFixture : IAsyncLifetime
     /// <summary>Connection string of the Azurite storage emulator.</summary>
     public string StorageConnection => _azurite.GetConnectionString();
 
-    public Task InitializeAsync() => Task.WhenAll(_container.StartAsync(), _azurite.StartAsync());
+    public Task InitializeAsync()
+    {
+        // The test host runs as Development: the local test accounts must not be created in test databases
+        Environment.SetEnvironmentVariable("DevTestAccounts__Enabled", "false");
+        return Task.WhenAll(_container.StartAsync(), _azurite.StartAsync());
+    }
 
     public async Task DisposeAsync()
     {

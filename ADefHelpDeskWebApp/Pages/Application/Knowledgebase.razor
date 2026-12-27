@@ -8,190 +8,207 @@
 @inject DialogService DialogService
 @implements IDisposable
 
-<h3>Knowledgebase</h3>
-
 @if (Actor == null || !Actor.IsStaff)
 {
     @if (Loaded)
     {
-        <p>Only staff can see the knowledgebase.</p>
+        <h1 class="dx-title">Knowledgebase</h1>
+        <p class="dx-lead">Only staff can see the knowledgebase.</p>
     }
 }
 else
 {
+    <div class="dx-page-head">
+        <h1 class="dx-title">Knowledgebase</h1>
+        @if (CanEdit)
+        {
+            <div class="dx-row">
+                <a class="dx-btn" href="knowledgeproposals">Proposals</a>
+                <button type="button" class="dx-btn dx-btn-primary" @onclick="NewPage">+ New page</button>
+            </div>
+        }
+    </div>
+
     @if (Message != "")
     {
-        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+        <div class="dx-note @(MessageOk ? "dx-note-ok" : "dx-note-error")" role="status" style="margin-bottom: 18px"><span>@Message</span></div>
     }
 
-    <div class="row">
-        <div class="col-md-3">
-            @if (CanEdit)
-            {
-                <RadzenButton Text="New page" Icon="add" Size="ButtonSize.Small" Click="@NewPage" Style="margin-bottom: 10px" />
-                <a href="knowledgeproposals" style="margin-left: 10px">Proposals</a>
-            }
-            <RadzenTextBox @bind-Value=@Filter Placeholder="Search pages" Style="width: 100%; margin-bottom: 10px" Change="@(async _ => await Search())" />
+    <div class="dx-kb">
+        <nav class="dx-card dx-kb-tree" aria-label="Pages">
+            <div class="dx-field" style="margin-bottom: 8px">
+                <label for="kb-search">Search pages</label>
+                <input id="kb-search" class="dx-input" @bind="Filter" @bind:after="Search" />
+            </div>
             @if (Hits != null)
             {
-                <p><small>@Hits.Count pages match. <a href="javascript:void(0)" @onclick="ClearSearch">Show all</a></small></p>
+                <p class="dx-small">@Hits.Count pages match. <a href="" @onclick="ClearSearch" @onclick:preventDefault="true">Show all</a></p>
                 @foreach (var hit in Hits)
                 {
-                    <div style="margin-bottom: 8px">
-                        <a href="@Link(hit.Path)">@hit.Title</a>
-                        <br /><small>@hit.Path</small>
-                    </div>
+                    <a href="@Link(hit.Path)" style="padding-left: 12px"><span>@hit.Title</span></a>
                 }
             }
             else
             {
                 @foreach (var folder in Nodes.GroupBy(x => Folder(x.Path)).OrderBy(x => x.Key))
                 {
-                    <div style="margin-bottom: 10px">
-                        <b>@(folder.Key == "" ? "(top level)" : folder.Key)</b>
-                        @foreach (var node in folder.OrderBy(x => x.Title))
-                        {
-                            <div style="margin-left: 10px">
-                                <a href="@Link(node.Path)" style="@(Page != null && node.PageId == Page.PageId ? "font-weight: bold" : "")">@node.Title</a>
-                                @if (node.Audience == KbAudience.Internal)
-                                {
-                                    <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Internal" Style="margin-left: 4px" />
-                                }
-                                @if (!string.IsNullOrEmpty(node.ScreenHelpOrigin))
-                                {
-                                    <RadzenIcon Icon="public" Style="font-size: 14px; vertical-align: middle; margin-left: 4px" title="@("Lists the site " + node.ScreenHelpOrigin)" />
-                                }
-                            </div>
-                        }
+                    <div class="dx-folder">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h6l2 2h10v11H3z" /></svg>
+                        @(folder.Key == "" ? "Top level" : folder.Key)
                     </div>
+                    @foreach (var node in folder.OrderBy(x => x.Title))
+                    {
+                        <a href="@Link(node.Path)" aria-current="@(Page != null && node.PageId == Page.PageId ? "page" : null)">
+                            <span>@node.Title</span>
+                            @if (node.Audience == KbAudience.Internal)
+                            {
+                                <span class="dx-pill">Internal</span>
+                            }
+                            else if (!string.IsNullOrEmpty(node.ScreenHelpOrigin))
+                            {
+                                <span class="dx-pill dx-pill-ai" title="@("Lists the site " + node.ScreenHelpOrigin)">Site</span>
+                            }
+                        </a>
+                    }
                 }
                 @if (Nodes.Count == 0)
                 {
-                    <p>There are no pages yet. Pages marked <b>Customer</b> are what the AI answers from.</p>
+                    <p class="dx-small">There are no pages yet. Pages marked <b>Customer</b> are what the AI answers from.</p>
                 }
             }
-        </div>
-        <div class="col-md-9">
+        </nav>
+
+        <div class="dx-kb-page">
             @if (Editing)
             {
-                <RadzenCard>
-                    <div class="row">
-                        <div class="col-md-6">
-                            <RadzenLabel Text="Path" Component="KbPath" />
-                            <RadzenTextBox @bind-Value=@Edit.Path Name="KbPath" Style="width: 100%" Placeholder="Folder/Page-name" />
+                <section class="dx-card">
+                    <div class="dx-card-head">
+                        <h2 class="dx-h2">@(Edit.PageId == null ? "New page" : Edit.Title)</h2>
+                        @if (Edit.PageId != null)
+                        {
+                            <button type="button" class="dx-btn" @onclick="ToggleHistory">History</button>
+                        }
+                    </div>
+                    @if (ShowHistory)
+                    {
+                        <div class="dx-inset" style="margin-bottom: 14px">
+                            <strong>History</strong>
+                            @if (Versions.Count == 0)
+                            {
+                                <p class="dx-small" style="margin: 6px 0 0">This page has not been changed since it was created.</p>
+                            }
+                            @foreach (var version in Versions)
+                            {
+                                <div style="margin-top: 8px">
+                                    <a href="" @onclick="@(() => Shown = Shown == version ? null : version)" @onclick:preventDefault="true">Version @version.VersionNumber</a>
+                                    <span class="dx-small"> replaced @version.ChangedUtc.ToLocalTime().ToString("g"): @version.Title</span>
+                                    <button type="button" class="dx-btn dx-btn-small" style="margin-left: 8px" @onclick="@(() => Restore(version))">Restore</button>
+                                    @if (Shown == version)
+                                    {
+                                        <div class="kb-page" style="border-left: 3px solid var(--dx-line); padding-left: 10px; margin-top: 6px">@((MarkupString)MarkdownRenderer.KbToHtml(version.Markdown, Paths))</div>
+                                    }
+                                </div>
+                            }
                         </div>
-                        <div class="col-md-6">
-                            <RadzenLabel Text="Title" Component="KbTitle" />
-                            <RadzenTextBox @bind-Value=@Edit.Title Name="KbTitle" MaxLength="200" Style="width: 100%" />
+                    }
+                    <div class="dx-grid">
+                        <div class="dx-field">
+                            <label for="kb-path">Path</label>
+                            <input id="kb-path" class="dx-input" @bind="Edit.Path" placeholder="Folder/Page-name" />
+                        </div>
+                        <div class="dx-field">
+                            <label for="kb-audience">Who can read it</label>
+                            <select id="kb-audience" class="dx-select" @bind="Edit.Audience">
+                                @foreach (string audience in Audiences)
+                                {
+                                    <option value="@audience">@audience</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="dx-field">
+                            <label for="kb-role">Role</label>
+                            <select id="kb-role" class="dx-select" @bind="EditRoleText">
+                                <option value="">None</option>
+                                @foreach (var role in RoleList)
+                                {
+                                    <option value="@role.RoleId">@role.RoleName</option>
+                                }
+                            </select>
                         </div>
                     </div>
-                    <div class="row" style="margin-top: 10px">
-                        <div class="col-md-3">
-                            <RadzenLabel Text="Who may read it" Component="KbAudience" />
-                            <RadzenDropDown @bind-Value=@Edit.Audience Name="KbAudience" Data=@Audiences TValue="string" Style="width: 100%" />
+                    <div class="dx-grid" style="margin-top: 14px">
+                        <div class="dx-field">
+                            <label for="kb-title">Title</label>
+                            <input id="kb-title" class="dx-input" maxlength="200" @bind="Edit.Title" />
                         </div>
-                        <div class="col-md-3">
-                            <RadzenLabel Text="Role that owns it" Component="KbRole" />
-                            <RadzenDropDown @bind-Value=@Edit.RoleId Name="KbRole" Data=@RoleList TextProperty="RoleName" ValueProperty="RoleId" TValue="int?" AllowClear="true" Placeholder="None" Style="width: 100%" />
+                        <div class="dx-field">
+                            <label for="kb-aliases">Other names</label>
+                            <input id="kb-aliases" class="dx-input" @bind="Edit.Aliases" />
+                            <span class="dx-help">Words customers use instead</span>
                         </div>
-                        <div class="col-md-3">
-                            <RadzenLabel Text="Other names (aliases)" Component="KbAliases" />
-                            <RadzenTextBox @bind-Value=@Edit.Aliases Name="KbAliases" Style="width: 100%" Placeholder="separated by ;" />
-                        </div>
-                        <div class="col-md-3">
-                            <RadzenLabel Text="Tags" Component="KbTags" />
-                            <RadzenTextBox @bind-Value=@Edit.Tags Name="KbTags" Style="width: 100%" Placeholder="separated by ;" />
+                        <div class="dx-field">
+                            <label for="kb-tags">Tags</label>
+                            <input id="kb-tags" class="dx-input" @bind="Edit.Tags" />
                         </div>
                     </div>
                     @if (Actor.IsSuperUser)
                     {
-                        <div style="margin-top: 10px">
-                            <RadzenLabel Text="Site this page is about (for screen help)" Component="KbOrigin" />
-                            <RadzenTextBox @bind-Value=@Edit.ScreenHelpOrigin Name="KbOrigin" Style="width: 100%" Placeholder="https://site.example (leave empty for none)" />
-                            <small>Listing a site lets the AI help customers on it, with their consent. Exact address only, no path. The page must be marked Customer. Only Super Administrators can change this.</small>
+                        <div class="dx-field" style="margin-top: 14px">
+                            <label for="kb-origin">Site this page is about (screen help)</label>
+                            <input id="kb-origin" class="dx-input" @bind="Edit.ScreenHelpOrigin" placeholder="https://site.example (leave empty for none)" />
+                            <span class="dx-help">Listing a site lets the AI help customers on it, with their consent. Exact address only, no path. The page must be marked Customer. Only Super Administrators can change this.</span>
                         </div>
                     }
                     else if (!string.IsNullOrEmpty(Edit.ScreenHelpOrigin))
                     {
-                        <p style="margin-top: 10px"><small>This page lists the site @Edit.ScreenHelpOrigin. Only a Super Administrator can change that.</small></p>
+                        <p class="dx-small" style="margin: 14px 0 0">This page lists the site @Edit.ScreenHelpOrigin. Only a Super Administrator can change that.</p>
                     }
-                    <RadzenTabs Style="margin-top: 12px">
-                        <Tabs>
-                            <RadzenTabsItem Text="Write">
-                                <RadzenTextArea @bind-Value=@Edit.Markdown Rows="18" Style="width: 100%; font-family: monospace" />
-                                <small>Markdown. Link to another page with [[Folder/Page-name]] or [[Folder/Page-name|link text]].</small>
-                            </RadzenTabsItem>
-                            <RadzenTabsItem Text="Preview">
-                                <div class="kb-page">@((MarkupString)MarkdownRenderer.KbToHtml(Edit.Markdown, Paths))</div>
-                            </RadzenTabsItem>
-                        </Tabs>
-                    </RadzenTabs>
-                    <div style="margin-top: 12px">
-                        <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Success" Click="@Save" Disabled="@Busy" />
-                        <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@CancelEdit" Style="margin-left: 8px" />
+                    <div class="dx-field" style="margin-top: 14px">
+                        <label for="kb-markdown">Page</label>
+                        <textarea id="kb-markdown" class="dx-textarea dx-mono" rows="10" @bind="Edit.Markdown" @bind:event="oninput"></textarea>
+                        <span class="dx-help">Markdown. Link to another page with [[Folder/Page-name]] or [[Folder/Page-name|link text]].</span>
                     </div>
-                </RadzenCard>
+                    <div class="dx-inset" style="margin-top: 14px">
+                        <strong>Preview</strong>
+                        <div class="kb-page" style="margin-top: 6px">@((MarkupString)MarkdownRenderer.KbToHtml(Edit.Markdown, Paths))</div>
+                    </div>
+                    <div class="dx-row" style="margin-top: 16px">
+                        <button type="button" class="dx-btn dx-btn-primary" disabled="@Busy" @onclick="Save">Save</button>
+                        @if (Edit.PageId == null)
+                        {
+                            <button type="button" class="dx-btn" @onclick="CancelEdit">Cancel</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="dx-btn dx-btn-danger" @onclick="Delete">Delete</button>
+                        }
+                    </div>
+                </section>
             }
             else if (Page != null)
             {
-                <div style="display: flex; justify-content: space-between; align-items: start">
-                    <div>
-                        <h4 style="margin-bottom: 2px">@Page.Title</h4>
-                        <small>
-                            @Page.Path &middot;
-                            <RadzenBadge BadgeStyle="@(Page.Audience == KbAudience.Customer ? BadgeStyle.Success : BadgeStyle.Secondary)" Text="@Page.Audience" />
-                            @if (!string.IsNullOrEmpty(Page.ScreenHelpOrigin))
-                            {
-                                <span> &middot; lists the site @Page.ScreenHelpOrigin</span>
-                            }
-                            &middot; updated @Page.UpdatedUtc.ToLocalTime().ToString("g")
-                        </small>
+                <section class="dx-card">
+                    <div class="dx-card-head">
+                        <h2 class="dx-h2">@Page.Title</h2>
+                        <span class="dx-pill @(Page.Audience == KbAudience.Customer ? "dx-pill-ok" : "")">@Page.Audience</span>
                     </div>
-                    @if (CanEdit)
-                    {
-                        <div>
-                            <RadzenButton Text="Edit" Icon="edit" Size="ButtonSize.Small" Click="@StartEdit" />
-                            <RadzenButton Text="History" Icon="history" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@ToggleHistory" Style="margin-left: 6px" />
-                            <RadzenButton Text="Delete" Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@Delete" Style="margin-left: 6px" />
-                        </div>
-                    }
-                </div>
-                <hr />
-                @if (ShowHistory)
-                {
-                    <RadzenCard Style="margin-bottom: 15px">
-                        <b>History</b>
-                        @if (Versions.Count == 0)
-                        {
-                            <p>This page has not been changed since it was created.</p>
-                        }
-                        @foreach (var version in Versions)
-                        {
-                            <div style="margin-top: 8px">
-                                <a href="javascript:void(0)" @onclick="@(() => Shown = Shown == version ? null : version)">Version @version.VersionNumber</a>
-                                <small> &middot; replaced @version.ChangedUtc.ToLocalTime().ToString("g") &middot; @version.Title</small>
-                                <RadzenButton Text="Restore" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Light" Click="@(() => Restore(version))" Style="margin-left: 8px" />
-                                @if (Shown == version)
-                                {
-                                    <div class="kb-page" style="border-left: 3px solid #ccc; padding-left: 10px; margin-top: 6px">@((MarkupString)MarkdownRenderer.KbToHtml(version.Markdown, Paths))</div>
-                                }
-                            </div>
-                        }
-                    </RadzenCard>
-                }
-                <div class="kb-page">@((MarkupString)MarkdownRenderer.KbToHtml(Page.Markdown, Paths))</div>
+                    <p class="dx-small">@Page.Path, updated @Page.UpdatedUtc.ToLocalTime().ToString("g")@(string.IsNullOrEmpty(Page.ScreenHelpOrigin) ? "" : ", lists the site " + Page.ScreenHelpOrigin)</p>
+                    <div class="kb-page">@((MarkupString)MarkdownRenderer.KbToHtml(Page.Markdown, Paths))</div>
+                </section>
             }
             else if (MissingPath != null)
             {
-                <p>There is no page at <b>@MissingPath</b>.</p>
-                @if (CanEdit)
-                {
-                    <RadzenButton Text="Create this page" Icon="add" Click="@(() => NewPageAt(MissingPath))" />
-                }
+                <section class="dx-card">
+                    <p>There is no page at <b>@MissingPath</b>.</p>
+                    @if (CanEdit)
+                    {
+                        <button type="button" class="dx-btn dx-btn-primary" @onclick="@(() => NewPageAt(MissingPath))">Create this page</button>
+                    }
+                </section>
             }
             else
             {
-                <p>Choose a page on the left.</p>
+                <section class="dx-card"><p class="dx-muted" style="margin: 0">Choose a page on the left.</p></section>
             }
         </div>
     </div>
@@ -240,6 +257,13 @@ else
         public byte[] RowVer { get; set; }
     }
 
+    // The role select works with text
+    string EditRoleText
+    {
+        get => Edit.RoleId?.ToString() ?? "";
+        set => Edit.RoleId = int.TryParse(value, out int id) ? id : null;
+    }
+
     string Link(string path) => "knowledgebase?page=" + Uri.EscapeDataString(path);
 
     string Folder(string path) => path.Contains('/') ? path.Substring(0, path.LastIndexOf('/')) : "";
@@ -269,7 +293,6 @@ else
     {
         Editing = false;
         ShowHistory = false;
-        Message = "";
     }
 
     async Task LoadAsync()
@@ -284,10 +307,20 @@ else
             Page = await _Kb.ReadAsync(KbReader.Staff, PagePath);
             MissingPath = Page == null ? KnowledgeStore.NormalizePath(PagePath) : null;
         }
+
+        if (Page != null && CanEdit)
+        {
+            StartEdit();
+        }
+        else if (Page == null && Edit.PageId != null)
+        {
+            Editing = false;
+        }
     }
 
     async Task Search()
     {
+        await Task.Yield();
         Hits = string.IsNullOrWhiteSpace(Filter) ? null : await _Kb.SearchAsync(KbReader.Staff, Filter, 30);
     }
 
@@ -308,13 +341,13 @@ else
 
     void StartEdit()
     {
+        ShowHistory = false;
         Edit = new EditModel
         {
             PageId = Page.PageId, Path = Page.Path, Title = Page.Title, Aliases = Page.Aliases, Tags = Page.Tags, Audience = Page.Audience,
             RoleId = Page.RoleId, ScreenHelpOrigin = Page.ScreenHelpOrigin ?? "", Markdown = Page.Markdown, RowVer = Page.RowVer,
         };
         Editing = true;
-        Message = "";
     }
 
     void CancelEdit()

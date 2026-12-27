@@ -5,180 +5,198 @@
 @inject IActorResolver _ActorResolver
 @inject NotificationService NotificationService
 
-<h3>Next Generation App</h3>
-
 @if (Actor == null || !Actor.IsSuperUser)
 {
     @if (Loaded)
     {
-        <p>Must be a Super Administrator to see this page.</p>
+        <h1 class="dx-title">Next Generation App</h1>
+        <p class="dx-lead">Must be a Super Administrator to see this page.</p>
     }
 }
 else if (Model != null)
 {
+    <div class="dx-page-head">
+        <div>
+            <h1 class="dx-title">Next Generation App</h1>
+            <p class="dx-lead">Customers ask one question and @Model.AiName answers. When it can't, the ticket goes to the right team.</p>
+        </div>
+    </div>
+
     @if (Message != "")
     {
-        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+        <div class="dx-note @(MessageOk ? "dx-note-ok" : "dx-note-error")" role="status" style="margin-bottom: 18px"><span>@Message</span></div>
     }
 
-    <RadzenCard Style="margin-bottom: 20px">
-        <h4>Customers ask a question instead of filling in a form</h4>
-        <p>
-            When this is on, a signed-in customer sees one box, &ldquo;How can we help you today?&rdquo;, and @Model.AiName answers from the knowledgebase.
-            A ticket is always created. When it is off, customers get the ticket form, as before.
-        </p>
-        <RadzenSwitch @bind-Value=@Model.Enabled Name="NgEnabled" />
-        <RadzenLabel Text="Next Generation App mode" Component="NgEnabled" Style="margin-left: 8px; vertical-align: middle" />
-
-        <h5 style="margin-top: 20px">Before it can be turned on</h5>
+    <section class="dx-card" aria-label="Next Generation App mode">
+        <div class="dx-card-head">
+            <h2 class="dx-h2">@ModeLine</h2>
+            <button type="button" class="dx-btn @(Model.Enabled ? "" : "dx-btn-dark")" disabled="@(Busy || (!Model.Enabled && ChecksLeft > 0))" @onclick="ToggleMode">@(Model.Enabled ? "Turn off" : "Turn on")</button>
+        </div>
+        <p class="dx-small" style="margin: 0 0 4px">Before it can be turned on</p>
         @if (Checks == null)
         {
             <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
         }
         else
         {
-            <ul style="list-style: none; padding-left: 0">
+            <ul class="dx-checks">
                 @foreach (var item in Checks)
                 {
-                    <li style="margin-bottom: 6px">
-                        <RadzenIcon Icon="@(item.Ok ? "check_circle" : "cancel")" Style="@(item.Ok ? "color: green; vertical-align: middle" : "color: #c00; vertical-align: middle")" />
-                        <span style="margin-left: 6px">@item.Message</span>
-                        @if (!item.Ok && item.FixUrl != "nextgensettings")
+                    <li>
+                        <span class="dx-mark @(item.Ok ? "" : "dx-mark-bad")" aria-hidden="true">@(item.Ok ? "✓" : "✕")</span>
+                        <div class="dx-check-text">
+                            <strong>@CheckTitle(item.Key)</strong><span class="dx-sr">: @(item.Ok ? "ready" : "not ready")</span>
+                            <div class="dx-small" style="font-size: 14px">@item.Message</div>
+                        </div>
+                        @if (item.Key == "Ai")
                         {
-                            <a href="@item.FixUrl" style="margin-left: 8px">Fix</a>
+                            <button type="button" class="dx-btn dx-btn-blue" disabled="@Busy" @onclick="Test">@(Busy ? "Testing..." : "Test connection")</button>
+                        }
+                        else if (!item.Ok && item.FixUrl != "nextgensettings")
+                        {
+                            <a class="dx-btn" href="@item.FixUrl">Fix</a>
                         }
                     </li>
                 }
             </ul>
-            <p><small>The knowledgebase starts empty, so the AI can answer little at first. Add pages before you turn the mode on.</small></p>
+            <p class="dx-small" style="margin: 8px 0 0">The knowledgebase starts empty, so the AI can answer little at first. Add pages before you turn the mode on.</p>
         }
-    </RadzenCard>
+    </section>
 
-    <RadzenCard Style="margin-bottom: 20px">
-        <h4>AI connection</h4>
-        <p>
-            <small>
-                The customer's question, the conversation, matching help pages and files staff give the AI are sent to this provider.
-                Names, email addresses and phone numbers of the requester are not added.
-            </small>
-        </p>
-        <div class="row">
-            <div class="col-md-3">
-                <RadzenLabel Text="Provider" Component="AiProvider" />
-                <RadzenDropDown @bind-Value=@Model.AiProvider Name="AiProvider" Data=@Providers TextProperty="Text" ValueProperty="Value" TValue="string" Style="width: 100%" />
+    <section class="dx-card">
+        <h2 class="dx-h2" style="margin-bottom: 14px">AI connection</h2>
+        <div class="dx-grid">
+            <div class="dx-field">
+                <label for="ng-provider">Provider</label>
+                <select id="ng-provider" class="dx-select" @bind="Model.AiProvider">
+                    <option value="">Choose a provider</option>
+                    @foreach (var provider in Providers)
+                    {
+                        <option value="@provider.Value">@provider.Text</option>
+                    }
+                </select>
             </div>
-            <div class="col-md-3">
-                <RadzenLabel Text="@(Model.AiProvider == AiOptions.AzureOpenAI ? "Deployment name" : "Model")" Component="AiModel" />
-                <RadzenTextBox @bind-Value=@Model.AiModel Name="AiModel" Style="width: 100%" Placeholder="@ModelHint" />
+            <div class="dx-field">
+                <label for="ng-model">@(Model.AiProvider == AiOptions.AzureOpenAI ? "Deployment name" : "Model")</label>
+                <input id="ng-model" class="dx-input" @bind="Model.AiModel" placeholder="@ModelHint" />
             </div>
-            @if (Model.AiProvider == AiOptions.AzureOpenAI)
+        </div>
+        @if (Model.AiProvider == AiOptions.AzureOpenAI || Model.AiProvider == AiOptions.OpenAI)
+        {
+            <div class="dx-field" style="margin-top: 14px">
+                <label for="ng-endpoint">@(Model.AiProvider == AiOptions.AzureOpenAI ? "Endpoint" : "Endpoint (optional)")</label>
+                <input id="ng-endpoint" class="dx-input" @bind="Model.AiEndpoint" placeholder="@(Model.AiProvider == AiOptions.AzureOpenAI ? "https://your-resource.openai.azure.com" : "Leave empty for OpenAI")" />
+                @if (Model.AiProvider == AiOptions.OpenAI)
+                {
+                    <span class="dx-help">Only for another service that speaks the OpenAI API. Enter its https address.</span>
+                }
+            </div>
+        }
+        <div class="dx-field" style="margin-top: 14px">
+            <label for="ng-key">API key</label>
+            @if (Model.AiKeyFromConfiguration)
             {
-                <div class="col-md-3">
-                    <RadzenLabel Text="Endpoint" Component="AiEndpoint" />
-                    <RadzenTextBox @bind-Value=@Model.AiEndpoint Name="AiEndpoint" Style="width: 100%" Placeholder="https://your-resource.openai.azure.com" />
-                </div>
+                <input id="ng-key" class="dx-input" readonly value="Supplied by the host configuration (Ai:ApiKey)" />
             }
-            <div class="col-md-3">
-                <RadzenLabel Text="API key" Component="AiKey" />
-                @if (Model.AiKeyFromConfiguration)
-                {
-                    <p style="margin-top: 6px">Supplied by the host configuration (Ai:ApiKey).</p>
-                }
-                else
-                {
-                    <RadzenPassword @bind-Value=@Model.NewAiApiKey Name="AiKey" Style="width: 100%" AutoComplete="false"
-                                    Placeholder="@(Model.AiKeyIsSet ? "A key is saved. Leave empty to keep it." : "Enter the key")" />
-                }
-            </div>
-        </div>
-        <div style="margin-top: 12px">
-            <RadzenButton Text="Save and test" Icon="network_check" ButtonStyle="ButtonStyle.Secondary" Click="@Test" Disabled="@Busy" />
-            <span style="margin-left: 10px">
-                @if (Model.AiTested)
-                {
-                    <RadzenBadge BadgeStyle="BadgeStyle.Success" Text="Tested" />
-                }
-                else
-                {
-                    <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Not tested" />
-                }
-            </span>
-            <p><small>The test connects, makes the model call a tool and reads the result. It must pass before the mode can be turned on. Any change to the connection needs a new test.</small></p>
-        </div>
-    </RadzenCard>
-
-    <RadzenCard Style="margin-bottom: 20px">
-        <h4>The assistant</h4>
-        <div class="row">
-            <div class="col-md-4">
-                <RadzenLabel Text="The AI's name" Component="AiName" />
-                <RadzenTextBox @bind-Value=@Model.AiName Name="AiName" MaxLength="50" Style="width: 100%" />
-                <small>Shown in the chat, as the email sender name, in logs and as &ldquo;assigned to&rdquo;.</small>
-            </div>
-            <div class="col-md-8">
-                <RadzenLabel Text="Site address" Component="BaseUrl" />
-                <RadzenTextBox @bind-Value=@Model.PublicBaseUrl Name="BaseUrl" Style="width: 100%" Placeholder="https://help.example.com" />
-                <small>The public address of this help desk. Used for links in email.</small>
-            </div>
-        </div>
-        <div style="margin-top: 12px">
-            <RadzenCheckBox @bind-Value=@Model.AnswerNewTickets Name="AnswerNew" TValue="bool" />
-            <RadzenLabel Text="The AI answers new questions (off: the box only creates a ticket and sends it to a team)" Component="AnswerNew" Style="margin-left: 8px" />
-        </div>
-        <div style="margin-top: 8px">
-            <RadzenCheckBox @bind-Value=@Model.KnowledgebaseEnabled Name="KbOn" TValue="bool" />
-            <RadzenLabel Text="Use the knowledgebase (off: no search, no page proposals)" Component="KbOn" Style="margin-left: 8px" />
-        </div>
-        <div style="margin-top: 8px">
-            <RadzenCheckBox @bind-Value=@Model.InsightsEnabled Name="Insights" TValue="bool" />
-            <RadzenLabel Text="Weekly insights: propose missing and weak help pages from tickets staff had to handle" Component="Insights" Style="margin-left: 8px" />
-        </div>
-        <div class="row" style="margin-top: 12px">
-            <div class="col-md-4">
-                <RadzenLabel Text="Suggest a reply when a customer comments" Component="Suggest" />
-                <RadzenDropDown @bind-Value=@Model.SuggestOnComments Name="Suggest" Data=@SuggestModes TextProperty="Text" ValueProperty="Value" TValue="string" Style="width: 100%" />
-            </div>
-            <div class="col-md-4">
-                <RadzenLabel Text="Close idle conversations after (hours)" Component="Idle" />
-                <RadzenNumeric @bind-Value=@Model.IdleCloseHours Name="Idle" TValue="int" Min="1" Max="720" Style="width: 100%" />
-            </div>
-            <div class="col-md-4">
-                <RadzenLabel Text="AI answers per customer per day" Component="Daily" />
-                <RadzenNumeric @bind-Value=@Model.DailyTurnsPerCustomer Name="Daily" TValue="int" Min="1" Max="1000" Style="width: 100%" />
-            </div>
-        </div>
-        <p style="margin-top: 10px"><small>Fixed limits for customers: @NextGenLimits.MaxOpenTickets open tickets, @NextGenLimits.MaxMessageChars.ToString("N0") characters per message, @NextGenLimits.MaxTurns replies per conversation.</small></p>
-    </RadzenCard>
-
-    <RadzenCard Style="margin-bottom: 20px">
-        <h4>MCP</h4>
-        <p><small>MCP lets AI tools use this help desk with a personal access token. Each switch turns a whole endpoint on or off.</small></p>
-        <div>
-            <RadzenCheckBox @bind-Value=@Model.McpCustomerEnabled Name="McpCustomer" TValue="bool" />
-            <RadzenLabel Text="Customer MCP (/mcp/customer): ask questions and use their own tickets" Component="McpCustomer" Style="margin-left: 8px" />
-        </div>
-        <div style="margin-top: 8px">
-            <RadzenCheckBox @bind-Value=@Model.McpAdminEnabled Name="McpAdmin" TValue="bool" />
-            <RadzenLabel Text="Administrator MCP (/mcp/admin): staff and administration tools" Component="McpAdmin" Style="margin-left: 8px" />
-        </div>
-        <div style="margin-top: 8px">
-            <RadzenCheckBox @bind-Value=@Model.ScreenHelpEnabled Name="ScreenHelp" TValue="bool" />
-            <RadzenLabel Text="MCP for AI (screen help): with the customer's recorded consent, the AI can point at and operate pages on sites listed in the knowledgebase" Component="ScreenHelp" Style="margin-left: 8px" />
-            @if (Model.ScreenHelpEnabled)
+            else
             {
-                <div style="margin: 6px 0 0 28px">
-                    <RadzenButton Text="Add this help desk" Icon="add_link" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@AddThisHelpDesk" Disabled="@Busy" />
-                    <small style="margin-left: 8px">Lists this help desk as a site, with a page that tells the AI how to use it.</small>
-                </div>
+                <input id="ng-key" class="dx-input" type="password" autocomplete="off" @bind="Model.NewAiApiKey"
+                       placeholder="@(Model.AiKeyIsSet ? "A key is set. Type to replace it." : "Enter the key")" />
+                <span class="dx-help">The key is never shown again after you save it.</span>
             }
         </div>
-        <div style="margin-top: 8px">
-            <RadzenCheckBox @bind-Value=@Model.WebMcpEnabled Name="WebMcp" TValue="bool" Disabled="@(!Model.ScreenHelpEnabled)" />
-            <RadzenLabel Text="WebMCP: also offer the page tools to the browser's own AI agent (experimental; needs screen help)" Component="WebMcp" Style="margin-left: 8px" />
+        <div class="dx-note dx-note-info" style="margin-top: 14px">
+            <span>Questions, conversations, matching pages and staff files are sent to this provider. Customer names, emails and phone numbers are not added.</span>
         </div>
-    </RadzenCard>
+    </section>
 
-    <RadzenButton Text="Save" Icon="save" ButtonStyle="ButtonStyle.Success" Click="@Save" Disabled="@Busy" />
+    <section class="dx-card">
+        <h2 class="dx-h2" style="margin-bottom: 14px">Answering</h2>
+        <div class="dx-stack">
+            <div class="dx-field">
+                <label for="ng-ainame">AI name</label>
+                <input id="ng-ainame" class="dx-input" maxlength="50" @bind="Model.AiName" />
+                <span class="dx-help">Shown in the chat, as the email sender, and in "assigned to".</span>
+            </div>
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-answer" @bind="Model.AnswerNewTickets" />
+                <div><label for="ng-answer"><strong>Answer new tickets</strong></label><div class="dx-small" style="font-size: 14px">When off, the box only creates a ticket and sends it to a team.</div></div>
+            </div>
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-kb" @bind="Model.KnowledgebaseEnabled" />
+                <div><label for="ng-kb"><strong>Use the knowledgebase</strong></label><div class="dx-small" style="font-size: 14px">When off, the AI does not search or suggest page changes.</div></div>
+            </div>
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-insights" @bind="Model.InsightsEnabled" />
+                <div><label for="ng-insights"><strong>Weekly insights</strong></label><div class="dx-small" style="font-size: 14px">Looks at the last 30 days of escalated tickets and proposes missing pages.</div></div>
+            </div>
+            <div class="dx-field">
+                <label for="ng-suggest">Suggest replies on new comments</label>
+                <select id="ng-suggest" class="dx-select" @bind="Model.SuggestOnComments">
+                    @foreach (var mode in SuggestModes)
+                    {
+                        <option value="@mode.Value">@mode.Text</option>
+                    }
+                </select>
+            </div>
+        </div>
+    </section>
+
+    <section class="dx-card">
+        <h2 class="dx-h2" style="margin-bottom: 14px">Limits</h2>
+        <div class="dx-grid">
+            <div class="dx-field">
+                <label for="ng-idle">Close idle conversations after (hours)</label>
+                <input id="ng-idle" class="dx-input" type="number" min="1" max="720" @bind="Model.IdleCloseHours" />
+            </div>
+            <div class="dx-field">
+                <label for="ng-daily">AI replies per customer per day</label>
+                <input id="ng-daily" class="dx-input" type="number" min="1" max="1000" @bind="Model.DailyTurnsPerCustomer" />
+            </div>
+        </div>
+        <div class="dx-field" style="margin-top: 14px">
+            <label for="ng-site">Site address</label>
+            <input id="ng-site" class="dx-input" @bind="Model.PublicBaseUrl" placeholder="https://help.example.com" />
+            <span class="dx-help">Used for links in emails.</span>
+        </div>
+        <p class="dx-muted" style="margin: 14px 0 0">Always applied: @NextGenLimits.MaxOpenTickets open tickets, @NextGenLimits.MaxMessageChars.ToString("N0") characters per message, @NextGenLimits.MaxTurns replies per conversation.</p>
+    </section>
+
+    <section class="dx-card">
+        <h2 class="dx-h2" style="margin-bottom: 14px">MCP and screen help</h2>
+        <div class="dx-stack">
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-mcp-customer" @bind="Model.McpCustomerEnabled" />
+                <div><label for="ng-mcp-customer"><strong>Customer MCP</strong></label><div class="dx-small" style="font-size: 14px">Customers' own AI apps can ask questions and read their tickets.</div></div>
+            </div>
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-mcp-admin" @bind="Model.McpAdminEnabled" />
+                <div><label for="ng-mcp-admin"><strong>Administrator MCP</strong></label><div class="dx-small" style="font-size: 14px">Staff AI apps can work with tickets, pages and settings, within each person's rights.</div></div>
+            </div>
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-screen" @bind="Model.ScreenHelpEnabled" />
+                <div>
+                    <label for="ng-screen"><strong>MCP for AI (screen help)</strong></label>
+                    <div class="dx-small" style="font-size: 14px">With consent, the AI can highlight and fill in pages, only on sites listed in the knowledgebase.</div>
+                    @if (Model.ScreenHelpEnabled)
+                    {
+                        <div class="dx-row" style="margin-top: 8px">
+                            <button type="button" class="dx-btn dx-btn-small" disabled="@Busy" @onclick="AddThisHelpDesk">Add this help desk</button>
+                            <span class="dx-small">Lists this help desk as a site, with a page that tells the AI how to use it.</span>
+                        </div>
+                    }
+                </div>
+            </div>
+            <div class="dx-switch-row">
+                <input type="checkbox" class="dx-switch" id="ng-webmcp" @bind="Model.WebMcpEnabled" disabled="@(!Model.ScreenHelpEnabled)" />
+                <div><label for="ng-webmcp"><strong>WebMCP</strong></label><div class="dx-small" style="font-size: 14px">Also offers the page tools to the browser's own AI agent. Experimental; needs screen help.</div></div>
+            </div>
+        </div>
+    </section>
+
+    <div style="margin-top: 18px">
+        <button type="button" class="dx-btn dx-btn-primary" disabled="@Busy" @onclick="Save">Save</button>
+    </div>
 }
 
 @code {
@@ -204,6 +222,28 @@ else if (Model != null)
     {
         new("Off", "Off"), new("For every ticket", "All"), new("Only for roles that allow it", "Roles"),
     };
+
+    int ChecksLeft => Checks == null ? 1 : Checks.Count(x => !x.Ok);
+
+    string ModeLine => Model.Enabled
+        ? "The mode is on."
+        : ChecksLeft == 0 ? "The mode is off. Every check passes." : $"The mode is off. {ChecksLeft} {(ChecksLeft == 1 ? "check" : "checks")} left.";
+
+    string CheckTitle(string key) => key switch
+    {
+        "Ai" => "AI connection",
+        "CatchAll" => "Catch-all role",
+        "Email" => "Email",
+        "SiteAddress" => "Site address",
+        "LogStorage" => "Log storage",
+        _ => key,
+    };
+
+    async Task ToggleMode()
+    {
+        Model.Enabled = !Model.Enabled;
+        await Save();
+    }
 
     string ModelHint => Model?.AiProvider switch
     {

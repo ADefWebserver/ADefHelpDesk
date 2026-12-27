@@ -1,0 +1,53 @@
+﻿@inject NavigationManager NavigationManager
+@implements IDisposable
+@* The Administration sidebar, shown to Super Administrators on administration pages. *@
+<nav class="dx-side" aria-label="Administration">
+    <div class="dx-side-group">
+        <div class="dx-side-title">Artificial intelligence</div>
+        <a href="nextgensettings" aria-current="@Current("nextgensettings")">Next Generation App</a>
+        <a href="knowledgebase" aria-current="@Current("knowledgebase")">Knowledgebase</a>
+        <a href="knowledgeproposals" aria-current="@Current("knowledgeproposals")">Proposals</a>
+        <a href="mcptokens" aria-current="@Current("mcptokens")">MCP Tokens</a>
+    </div>
+    <div class="dx-side-group">
+        <div class="dx-side-title">People and routing</div>
+        <a href="usermanager" aria-current="@Current("usermanager")">User Manager</a>
+        <a href="userassignmentroles" aria-current="@Current("userassignmentroles", "roleconflicts")">Roles</a>
+        <a href="tagsadmin" aria-current="@Current("tagsadmin")">Tags</a>
+    </div>
+    <div class="dx-side-group">
+        <div class="dx-side-title">System</div>
+        <a href="applicationsettings" aria-current="@Current("applicationsettings")">Application Settings</a>
+        <a href="emailadmin" aria-current="@Current("emailadmin")">Email</a>
+        <a href="apisecurity" aria-current="@Current("apisecurity")">API Security</a>
+        <a href="filemanager" aria-current="@Current("filemanager")">System Files</a>
+        <a href="systemlogs" aria-current="@Current("systemlogs")">System Logs</a>
+    </div>
+</nav>
+@code {
+    string CurrentPath = "";
+
+    string Current(params string[] pages) => pages.Contains(CurrentPath) ? "page" : null;
+
+    protected override void OnInitialized()
+    {
+        ReadPath();
+        NavigationManager.LocationChanged += OnLocationChanged;
+    }
+
+    void ReadPath()
+    {
+        CurrentPath = NavigationManager.ToBaseRelativePath(NavigationManager.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant().Split('/')[0];
+    }
+
+    void OnLocationChanged(object sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        ReadPath();
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
+}

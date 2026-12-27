@@ -4,112 +4,127 @@
 @inject IKnowledgeStore _Kb
 @inject IActorResolver _ActorResolver
 
-<h3>Knowledgebase proposals</h3>
-
 @if (Actor == null || !Actor.IsStaff)
 {
     @if (Loaded)
     {
-        <p>Only staff can see proposals.</p>
+        <h1 class="dx-title">Proposals</h1>
+        <p class="dx-lead">Only staff can see proposals.</p>
     }
 }
 else
 {
-    <p>Changes the AI proposed, from tickets staff answered and from the weekly insights. Nothing changes in the knowledgebase until someone applies a proposal.</p>
+    <div class="dx-page-head">
+        <div>
+            <h1 class="dx-title">Proposals</h1>
+            <p class="dx-lead">Nothing changes until someone approves it.</p>
+        </div>
+    </div>
+
+    <div class="dx-seg" role="group" aria-label="Show" style="margin-bottom: 18px">
+        <button type="button" class="dx-btn" aria-pressed="@(State == KbProposalState.Pending ? "true" : "false")" @onclick="@(() => Show(KbProposalState.Pending))">Waiting@(State == KbProposalState.Pending ? ", " + Proposals.Count : "")</button>
+        <button type="button" class="dx-btn" aria-pressed="@(State == KbProposalState.Applied ? "true" : "false")" @onclick="@(() => Show(KbProposalState.Applied))">Applied</button>
+        <button type="button" class="dx-btn" aria-pressed="@(State == KbProposalState.Rejected ? "true" : "false")" @onclick="@(() => Show(KbProposalState.Rejected))">Rejected</button>
+    </div>
 
     @if (Message != "")
     {
-        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+        <div class="dx-note @(MessageOk ? "dx-note-ok" : "dx-note-error")" role="status" style="margin-bottom: 18px"><span>@Message</span></div>
     }
 
     @if (Proposals.Count == 0)
     {
-        <p>There are no proposals waiting. <a href="knowledgebase">Back to the knowledgebase</a></p>
+        <section class="dx-card"><p class="dx-muted" style="margin: 0">@(State == KbProposalState.Pending ? "There are no proposals waiting." : "Nothing here yet.") <a href="knowledgebase">Back to the knowledgebase</a></p></section>
     }
 
     @foreach (var proposal in Proposals)
     {
-        <RadzenCard Style="margin-bottom: 20px">
-            <div style="display: flex; justify-content: space-between">
-                <div>
-                    <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@KindText(proposal.Kind)" />
-                    <b style="margin-left: 8px">@proposal.Title</b>
-                    <small style="margin-left: 8px">@proposal.Path &middot; @proposal.Audience &middot; @proposal.CreatedUtc.ToLocalTime().ToString("g")</small>
-                    @if (proposal.TaskId.HasValue)
-                    {
-                        <a href="@($"tickets/{proposal.TaskId}")" style="margin-left: 8px">Ticket #@proposal.TaskId</a>
-                    }
-                </div>
+        <section class="dx-card">
+            <div class="dx-row" style="margin-bottom: 8px">
+                <span class="dx-pill">@KindText(proposal.Kind)</span>
+                <h2 class="dx-h2">@proposal.Title</h2>
+                @if (proposal.Kind != KbProposalKind.ProcessNote)
+                {
+                    <span class="dx-small dx-mono">@proposal.Path</span>
+                }
             </div>
-            <p style="margin-top: 8px"><b>Why:</b> @proposal.Reason</p>
+            <p class="dx-muted" style="margin: 0 0 12px">
+                @if (proposal.TaskId.HasValue)
+                {
+                    <span>From ticket <a href="@($"tickets/{proposal.TaskId}")">#@proposal.TaskId</a>. </span>
+                }
+                @proposal.Reason
+            </p>
 
-            @if (proposal.BaseChanged)
+            @if (proposal.BaseChanged && State == KbProposalState.Pending)
             {
-                <div class="alert alert-warning" role="alert">The page changed after this proposal was written. Applying it will mark it stale instead of changing the page.</div>
+                <div class="dx-note" style="margin-bottom: 12px"><span>The page changed after this proposal was written. Applying it will mark it stale instead of changing the page.</span></div>
             }
 
             @if (EditingId == proposal.ProposalId)
             {
-                <div class="row">
+                <div class="dx-grid">
                     @if (proposal.Kind == KbProposalKind.NewPage)
                     {
-                        <div class="col-md-5">
-                            <RadzenLabel Text="Path" />
-                            <RadzenTextBox @bind-Value=@EditPath Style="width: 100%" />
-                        </div>
+                        <div class="dx-field"><label>Path</label><input class="dx-input" @bind="EditPath" /></div>
                     }
-                    <div class="col-md-5">
-                        <RadzenLabel Text="Title" />
-                        <RadzenTextBox @bind-Value=@EditTitle Style="width: 100%" />
-                    </div>
-                    <div class="col-md-2">
-                        <RadzenLabel Text="Who may read it" />
-                        <RadzenDropDown @bind-Value=@EditAudience Data=@Audiences TValue="string" Style="width: 100%" />
+                    <div class="dx-field"><label>Title</label><input class="dx-input" @bind="EditTitle" /></div>
+                    <div class="dx-field">
+                        <label>Who can read it</label>
+                        <select class="dx-select" @bind="EditAudience">
+                            @foreach (string audience in Audiences)
+                            {
+                                <option value="@audience">@audience</option>
+                            }
+                        </select>
                     </div>
                 </div>
-                <RadzenTextArea @bind-Value=@EditMarkdown Rows="14" Style="width: 100%; font-family: monospace; margin-top: 10px" />
+                <textarea class="dx-textarea dx-mono" rows="12" style="margin-top: 12px" @bind="EditMarkdown"></textarea>
             }
             else if (proposal.Kind == KbProposalKind.EditPage)
             {
-                <div class="row">
-                    <div class="col-md-6">
-                        <b>Before</b>
-                        <div class="kb-page" style="border: 1px solid #ddd; padding: 10px; background: #fafafa">@((MarkupString)MarkdownRenderer.ToHtml(proposal.CurrentMarkdown ?? ""))</div>
+                <div class="dx-compare">
+                    <div>
+                        <div class="dx-small">Now</div>
+                        <div class="kb-page">@((MarkupString)MarkdownRenderer.ToHtml(proposal.CurrentMarkdown ?? ""))</div>
                     </div>
-                    <div class="col-md-6">
-                        <b>After</b>
-                        <div class="kb-page" style="border: 1px solid #b6d7a8; padding: 10px">@((MarkupString)MarkdownRenderer.ToHtml(proposal.Markdown))</div>
+                    <div class="dx-proposed">
+                        <div class="dx-small">Proposed</div>
+                        <div class="kb-page">@((MarkupString)MarkdownRenderer.ToHtml(proposal.Markdown))</div>
                     </div>
                 </div>
             }
             else
             {
-                <div class="kb-page" style="border: 1px solid #b6d7a8; padding: 10px">@((MarkupString)MarkdownRenderer.ToHtml(proposal.Markdown))</div>
+                <div class="kb-page">@((MarkupString)MarkdownRenderer.ToHtml(proposal.Markdown))</div>
             }
 
-            @if (CanApprove)
+            @if (State == KbProposalState.Pending)
             {
-                <div style="margin-top: 12px">
-                    <RadzenButton Text="@(proposal.Kind == KbProposalKind.ProcessNote ? "Mark as read" : "Apply")" Icon="done" ButtonStyle="ButtonStyle.Success" Click="@(() => Apply(proposal))" Disabled="@Busy" />
-                    @if (proposal.Kind != KbProposalKind.ProcessNote)
-                    {
-                        @if (EditingId == proposal.ProposalId)
+                @if (CanApprove)
+                {
+                    <div class="dx-row" style="margin-top: 14px">
+                        <button type="button" class="dx-btn dx-btn-primary" disabled="@Busy" @onclick="@(() => Apply(proposal))">@(proposal.Kind == KbProposalKind.ProcessNote ? "Mark as read" : "Apply")</button>
+                        @if (proposal.Kind != KbProposalKind.ProcessNote)
                         {
-                            <RadzenButton Text="Cancel edit" ButtonStyle="ButtonStyle.Light" Click="@(() => EditingId = 0)" Style="margin-left: 8px" />
+                            @if (EditingId == proposal.ProposalId)
+                            {
+                                <button type="button" class="dx-btn" @onclick="@(() => EditingId = 0)">Cancel edit</button>
+                            }
+                            else
+                            {
+                                <button type="button" class="dx-btn" @onclick="@(() => StartEdit(proposal))">Edit first</button>
+                            }
                         }
-                        else
-                        {
-                            <RadzenButton Text="Edit first" Icon="edit" ButtonStyle="ButtonStyle.Light" Click="@(() => StartEdit(proposal))" Style="margin-left: 8px" />
-                        }
-                    }
-                    <RadzenButton Text="Reject" Icon="close" ButtonStyle="ButtonStyle.Danger" Click="@(() => Reject(proposal))" Disabled="@Busy" Style="margin-left: 8px" />
-                </div>
+                        <button type="button" class="dx-btn" disabled="@Busy" @onclick="@(() => Reject(proposal))">Reject</button>
+                    </div>
+                }
+                else
+                {
+                    <p class="dx-small" style="margin: 12px 0 0">Only Super Administrators and members of a role that may approve knowledgebase pages can apply or reject.</p>
+                }
             }
-            else
-            {
-                <p><small>Only Super Administrators and members of a role that may approve knowledgebase pages can apply or reject.</small></p>
-            }
-        </RadzenCard>
+        </section>
     }
 }
 
@@ -132,9 +147,19 @@ else
     string EditAudience = KbAudience.Customer;
     string EditMarkdown = "";
 
+    string State = KbProposalState.Pending;
+
+    async Task Show(string state)
+    {
+        State = state;
+        EditingId = 0;
+        Message = "";
+        await LoadAsync();
+    }
+
     string KindText(string kind) => kind switch
     {
-        KbProposalKind.EditPage => "Change a page",
+        KbProposalKind.EditPage => "Edit page",
         KbProposalKind.ProcessNote => "Process note",
         _ => "New page",
     };
@@ -153,7 +178,7 @@ else
 
     async Task LoadAsync()
     {
-        Proposals = await _Kb.ListProposalsAsync(Actor, KbProposalState.Pending);
+        Proposals = await _Kb.ListProposalsAsync(Actor, State);
     }
 
     void StartEdit(KbProposalView proposal)

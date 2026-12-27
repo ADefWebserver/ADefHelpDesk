@@ -20,58 +20,85 @@
 <RadzenNotification />
 <RadzenTooltip />
 <RadzenContextMenu />
-<div class="customToolbar">
-    <RadzenHeader>
-        <ChildContent>
-            <NavMenu />
-        </ChildContent>
-    </RadzenHeader>
-</div>
-<RadzenBody @ref="@body0" @bind-Expanded="@bodyExpanded">
-    <ChildContent>
-        <RadzenContentContainer Name="main">
-            <div style="width:100%" class="my-5">
-                @if (UpgradeGate.IsReady || IsHomePage)
-                {
-                    @Body
-                }
-                else
-                {
-                    @* Until the database matches this version, only the wizard (on the home page) and sign-in work *@
-                    <div class="alert alert-warning" role="alert" style="margin: 20px">
-                        <h4>Upgrade in progress</h4>
-                        <p>This help desk is being upgraded. Please try again in a few minutes.</p>
-                        <a class="btn btn-primary" href="">Go to the home page</a>
-                    </div>
-                }
+<div class="dx-app">
+    <NavMenu />
+    <div class="dx-main @(IsNarrowPage ? "dx-main-narrow" : "")">
+        @if (UpgradeGate.IsReady || IsHomePage)
+        {
+            @if (ShowAdminNav)
+            {
+                <div class="dx-with-side">
+                    <AdminNav />
+                    <main class="dx-content">@Body</main>
+                </div>
+            }
+            else
+            {
+                <main>@Body</main>
+            }
+        }
+        else
+        {
+            @* Until the database matches this version, only the wizard (on the home page) and sign-in work *@
+            <div class="dx-card">
+                <h1 class="dx-title">Upgrade in progress</h1>
+                <p class="dx-lead" style="margin-bottom: 16px">This help desk is being upgraded. Please try again in a few minutes.</p>
+                <a class="dx-btn dx-btn-primary" href="">Go to the home page</a>
             </div>
-        </RadzenContentContainer>
-    </ChildContent>
-</RadzenBody>
+        }
+    </div>
+    <FooterControl />
+</div>
 @if (ScreenHelpState.DockedTaskId != null)
 {
     @* While screen help is allowed the chat is docked here, so it stays open when the customer moves to another page *@
     <ADefHelpDeskWebApp.Pages.NextGen.CustomerChat @key="ScreenHelpState.DockedTaskId" TaskId="@ScreenHelpState.DockedTaskId" Docked="true" />
 }
-<RadzenFooter>
-    <ChildContent>
-        <FooterControl />
-    </ChildContent>
-</RadzenFooter>
 @code {
-    RadzenBody body0;
-    bool bodyExpanded = true;
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    bool IsSuperUser = false;
+
+    string CurrentPath => NavigationManager.ToBaseRelativePath(NavigationManager.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant().Split('/')[0];
+
+    // Super Administrators get the Administration sidebar on administration pages
+    bool ShowAdminNav => IsSuperUser && NavMenu.AdminPages.Contains(CurrentPath);
+
+    // The customer's pages are a single narrow column, as in the design
+    bool IsNarrowPage => !ShowAdminNav && CurrentPath == "mcptokens";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            if (authenticationStateTask != null)
+            {
+                var user = (await authenticationStateTask).User;
+                IsSuperUser = user.Identity != null && user.Identity.IsAuthenticated
+                    && ADefHelpDeskWebApp.Classes.UtilitySecurity.IsSuperUser(user.Identity.Name, _configuration["ConnectionStrings:DefaultConnection"]);
+            }
+        }
+        catch
+        {
+            IsSuperUser = false;
+        }
+    }
 
     protected override void OnInitialized()
     {
         ScreenHelpState.Changed += OnScreenHelpChanged;
+        NavigationManager.LocationChanged += OnLocationChanged;
     }
+
+    void OnLocationChanged(object sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
 
     void OnScreenHelpChanged() => InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
         ScreenHelpState.Changed -= OnScreenHelpChanged;
+        NavigationManager.LocationChanged -= OnLocationChanged;
     }
 
     // The home page hosts the install and upgrade wizard (see Index.razor)

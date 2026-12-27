@@ -8,47 +8,39 @@
 @inject IConfiguration _configuration
 @inject IJSRuntime JSRuntime
 @inject ADefHelpDeskContext context
-<div class="row justify-content-start align-items-center px-2 pt-2">
-    <div class="col-6 d-flex align-items-center">
-        <RadzenImage Path="images/logo.png" />
-    </div>
-    <div class="col-6 d-flex align-items-center justify-content-end">
-        <div class="d-md-inline-flex align-items-center">
-            <LoginDisplay />
-        </div>
-    </div>
-</div>
-<RadzenMenu>
-    <RadzenMenuItem Text="Home" Path="index" Icon="home" data-ai-id="nav-home"></RadzenMenuItem>
-    @if (IsAuthenticated)
-    {
-        <RadzenMenuItem Text="Existing Tickets" Path="tickets" Icon="confirmation_number" data-ai-id="nav-my-tickets"></RadzenMenuItem>
-        @if (IsAdmin)
+@inject NavigationManager NavigationManager
+@inject ADefHelpDeskWebApp.NextGen.NextGenSettings _NextGenSettings
+@implements IDisposable
+@* The site header: logo, main navigation, greeting and sign-out. *@
+<header class="dx-header">
+    <a href="" aria-label="ADefHelpDesk home"><img class="dx-logo" src="images/logo.png" alt="ADefHelpDesk" /></a>
+    <nav class="dx-nav" aria-label="Main">
+        @if (!IsAdmin)
         {
-           <RadzenMenuItem Text="Reports" Path="reports" Icon="analytics"></RadzenMenuItem>
-           <RadzenMenuItem Text="Knowledgebase" Icon="menu_book">
-               <RadzenMenuItem Text="Pages" Path="knowledgebase" Icon="description"></RadzenMenuItem>
-               <RadzenMenuItem Text="Proposals" Path="knowledgeproposals" Icon="rate_review"></RadzenMenuItem>
-           </RadzenMenuItem>
+            <a href="" aria-current="@Current("")" data-ai-id="nav-home">Home</a>
         }
-        <RadzenMenuItem Text="Access Tokens" Path="mcptokens" Icon="key"></RadzenMenuItem>
-        @if (IsSuperAdmin)
+        @if (IsAuthenticated)
         {
-            <RadzenMenuItem Text="Administration" Icon="table_chart">
-                <RadzenMenuItem Text="User Manager" Path="usermanager" Icon="groups"></RadzenMenuItem>
-                <RadzenMenuItem Text="Roles" Path="userassignmentroles" Icon="admin_panel_settings"></RadzenMenuItem>
-                <RadzenMenuItem Text="Tags" Path="tagsadmin" Icon="account_tree"></RadzenMenuItem>
-                <RadzenMenuItem Text="Email" Path="emailadmin" Icon="email"></RadzenMenuItem>
-                <RadzenMenuItem Text="Application Settings" Path="applicationsettings" Icon="settings"></RadzenMenuItem>
-                <RadzenMenuItem Text="API Security" Path="apisecurity" Icon="lock"></RadzenMenuItem>
-                <RadzenMenuItem Text="System Files" Path="filemanager" Icon="folder"></RadzenMenuItem>
-                <RadzenMenuItem Text="System Logs" Path="systemlogs" Icon="storage"></RadzenMenuItem>
-                <RadzenMenuItem Text="Next Generation App" Path="nextgensettings" Icon="auto_awesome"></RadzenMenuItem>
-                <RadzenMenuItem Text="Check role descriptions" Path="roleconflicts" Icon="compare_arrows"></RadzenMenuItem>
-            </RadzenMenuItem>
+            <a href="tickets" aria-current="@Current("tickets")" data-ai-id="nav-my-tickets">Existing Tickets</a>
+            @if (IsAdmin)
+            {
+                <a href="knowledgebase" aria-current="@Current("knowledgebase", "knowledgeproposals")">Knowledgebase</a>
+                <a href="reports" aria-current="@Current("reports")">Reports</a>
+            }
+            @if (IsSuperAdmin)
+            {
+                <a href="nextgensettings" aria-current="@(IsAdminArea ? "page" : null)">Administration</a>
+            }
+            else if (ShowTokens)
+            {
+                <a href="mcptokens" aria-current="@Current("mcptokens")">MCP Tokens</a>
+            }
         }
-    }
-</RadzenMenu>
+    </nav>
+    <div class="dx-user">
+        <LoginDisplay />
+    </div>
+</header>
 @code {
     [CascadingParameter]
     private Task<AuthenticationState> authenticationStateTask { get; set; }
@@ -58,11 +50,55 @@
     bool IsAdmin = false;
     System.Security.Claims.ClaimsPrincipal CurrentUser;
     string strDefaultConnection = "";
+    string CurrentPath = "";
+    bool ShowTokens = false;
+
+    /// <summary>The pages that show the Administration sidebar (for Super Administrators).</summary>
+    public static readonly string[] AdminPages =
+    {
+        "nextgensettings", "knowledgebase", "knowledgeproposals", "mcptokens", "usermanager", "userassignmentroles", "roleconflicts",
+        "tagsadmin", "applicationsettings", "emailadmin", "apisecurity", "filemanager", "systemlogs",
+    };
+
+    // The knowledgebase has its own link in the top menu, so it is not also marked under Administration
+    bool IsAdminArea => IsSuperAdmin && AdminPages.Contains(CurrentPath) && CurrentPath != "knowledgebase" && CurrentPath != "knowledgeproposals";
+
+    string Current(params string[] pages) => pages.Contains(CurrentPath) ? "page" : null;
+
+    void ReadPath()
+    {
+        string path = NavigationManager.ToBaseRelativePath(NavigationManager.Uri).Split('?', '#')[0].Trim('/').ToLowerInvariant();
+        CurrentPath = path == "index" ? "" : path.Split('/')[0];
+    }
+
+    void OnLocationChanged(object sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
+    {
+        ReadPath();
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        NavigationManager.LocationChanged -= OnLocationChanged;
+    }
 
     protected override async Task OnInitializedAsync()
     {
         // Get database conection string
         strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
+
+        ReadPath();
+        NavigationManager.LocationChanged += OnLocationChanged;
+
+        try
+        {
+            var options = await _NextGenSettings.GetAsync();
+            ShowTokens = options.McpCustomerEnabled || options.McpAdminEnabled;
+        }
+        catch
+        {
+            ShowTokens = false;
+        }
 
         if (authenticationStateTask != null)
         {

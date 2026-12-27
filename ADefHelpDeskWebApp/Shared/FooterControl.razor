@@ -1,19 +1,4 @@
-﻿@using Radzen
-@using Radzen.Blazor
-<div class="container">
-    <div class="row">
-        <div class="col-md-6 text-left">
-            <RadzenLabel Text=@Copyright></RadzenLabel>
-        </div>
-        <div class="col-md-6 text-right">
-            <RadzenLink Path="TermsOfUse" Text="Terms Of Use" />  |  <RadzenLink Path="PrivacyStatement" Text="Privacy Statement" />
-        </div>
-    </div>
-</div>
-@code {
-    string Copyright = "";
-    protected override async Task OnInitializedAsync()
-    {
-        await Task.Run(() => Copyright = $"Copyright © {DateTime.Now.Year}");
-    }
-}
+﻿<footer class="dx-footer">
+    <span>Copyright © @DateTime.Now.Year</span>
+    <span><a href="TermsOfUse">Terms Of Use</a><a href="PrivacyStatement">Privacy Statement</a></span>
+</footer>

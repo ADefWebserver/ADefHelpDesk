@@ -11,192 +11,237 @@
 @implements IDisposable
 
 @* The customer's side of a conversation. Used on the home page and, during screen help, in the docked panel. *@
-<div class="ng-chat @(Docked ? "ng-chat-docked" : "")">
-    @if (!Loaded)
-    {
-        <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
-    }
-    else if (Actor == null)
-    {
-        <h2>@ScreenText.ChatTitle</h2>
-        <p>@ScreenText.NotSignedIn</p>
-        <a class="btn btn-primary" href="Identity/Account/Login">Sign in</a>
-    }
-    else if (!Docked && _ScreenState.DockedTaskId != null)
-    {
-        @* Screen help is on: the conversation lives in the docked panel, so it stays open on every page *@
-        <h2>@ScreenText.ChatTitle</h2>
-        <p>Your conversation continues in the panel at the bottom right of the page.</p>
-    }
-    else
-    {
+@if (!Loaded)
+{
+    <div class="dx-chat-col"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" /></div>
+}
+else if (Actor == null)
+{
+    <div class="dx-chat-col dx-stack">
+        <h1 class="dx-hero">@ScreenText.ChatTitle</h1>
+        <p class="dx-lead" style="font-size: 17px">@ScreenText.NotSignedIn</p>
+        <div><a class="dx-btn dx-btn-primary" href="Identity/Account/Login">Sign in</a></div>
+    </div>
+}
+else if (!Docked && _ScreenState.DockedTaskId != null)
+{
+    @* Screen help is on: the conversation lives in the docked panel, so it stays open on every page *@
+    <div class="dx-chat-col dx-stack">
+        <h1 class="dx-hero">@ScreenText.ChatTitle</h1>
+        <p class="dx-lead" style="font-size: 17px">Your conversation continues in the panel at the bottom right of the page.</p>
+    </div>
+}
+else if (Docked)
+{
+    <aside class="dx-docked" aria-label="@(AiName + " chat")">
         @if (Session != null)
         {
-            <div class="ng-help-bar" role="status">
-                <span>@AiName is helping you on @(Session.IsHelpDesk ? "this page" : Session.SiteOrigin)</span>
-                <RadzenButton Text="Stop" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@StopScreenHelp" />
+            <div class="dx-helpbar" role="status">
+                <span><strong>Helping you on @(Session.IsHelpDesk ? "this page" : Session.SiteOrigin)</strong><br />Ends in @MinutesLeft minutes</span>
+                <button type="button" class="dx-btn" @onclick="StopScreenHelp">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="6" y="6" width="12" height="12" /></svg>Stop
+                </button>
             </div>
         }
+        <div class="dx-thread ng-chat-log" role="log" aria-live="polite" aria-label="Conversation">
+            @Thread
+        </div>
+        @if (Notice != "")
+        {
+            <div class="dx-note @(NoticeIsProblem ? "" : "dx-note-info")" role="status"><span>@Notice</span></div>
+        }
+        @if (NeedsRetry && !Busy)
+        {
+            <div><button type="button" class="dx-btn dx-btn-primary" @onclick="Retry">Try again</button></div>
+        }
+        @if (CanType)
+        {
+            <div class="dx-field">
+                <label for="ng-chat-box">Your reply</label>
+                <div class="dx-ask">
+                    <textarea id="ng-chat-box" rows="2" @bind="Text" @bind:event="oninput" disabled="@Busy" data-ai-id="chat-box" data-ai-label="Your reply"></textarea>
+                </div>
+            </div>
+        }
+        <div class="dx-row">
+            @if (CanType)
+            {
+                <button type="button" class="dx-btn dx-btn-primary" @onclick="Send" disabled="@(Busy || string.IsNullOrWhiteSpace(Text))">Send</button>
+            }
+            @if (View != null && !Busy && (View.State == AiTicketState.Chatting || View.State == AiTicketState.Escalated) && (HasAnswer || View.State == AiTicketState.Escalated))
+            {
+                <button type="button" class="dx-btn dx-btn-dark" @onclick="Solve">That solved it</button>
+            }
+        </div>
+    </aside>
+}
+else
+{
+    <div class="dx-chat-col">
         @if (View == null)
         {
-            <h2 id="ng-chat-title">@ScreenText.ChatTitle</h2>
+            <div class="dx-stack" style="gap: 22px">
+                <h1 class="dx-hero" id="ng-chat-title">@ScreenText.ChatTitle</h1>
+                @if (StartAllowed)
+                {
+                    <p class="dx-lead" style="margin: 0; font-size: 17px">Type or speak your question. @AiName answers from our knowledgebase, and we keep a ticket so nothing gets lost.</p>
+                    @if (Notice != "")
+                    {
+                        <div class="dx-note @(NoticeIsProblem ? "" : "dx-note-info")" role="status">@if (NoticeIsProblem) { @WarnIcon }<span>@Notice</span></div>
+                    }
+                    @if (NeedsRetry && !Busy)
+                    {
+                        <div><button type="button" class="dx-btn dx-btn-primary" @onclick="Retry">Try again</button></div>
+                    }
+                    <div class="dx-ask">
+                        <label for="ng-chat-box" class="dx-sr">Your question</label>
+                        <textarea id="ng-chat-box" rows="4" @bind="Text" @bind:event="oninput" disabled="@Busy" placeholder="Describe what happened" data-ai-id="chat-box" data-ai-label="Your question"></textarea>
+                        <div class="dx-ask-bar">
+                            @SpeakButton
+                            <span class="dx-ask-count @(Text.Length > NextGenLimits.MaxMessageChars ? "dx-over" : "")">@Text.Length.ToString("N0") of @NextGenLimits.MaxMessageChars.ToString("N0") characters</span>
+                            <button type="button" class="dx-btn dx-btn-primary" style="margin-left: auto" @onclick="Send" disabled="@(Busy || string.IsNullOrWhiteSpace(Text))">@(Busy ? "Asking..." : "Ask")</button>
+                        </div>
+                    </div>
+                    @if (OpenTickets.Count > 0)
+                    {
+                        <div class="dx-stack" style="gap: 12px; margin-top: 20px">
+                            <h2 class="dx-h2">Your open tickets</h2>
+                            <p class="dx-muted" style="margin: 0">You have @OpenTickets.Count open @(OpenTickets.Count == 1 ? "ticket" : "tickets"). The limit is @NextGenLimits.MaxOpenTickets.</p>
+                            @foreach (var ticket in OpenTickets)
+                            {
+                                @TicketCard(ticket, "Open")
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <p style="margin: 0; font-size: 17px">@Notice</p>
+                    @foreach (var ticket in OpenTickets)
+                    {
+                        @TicketCard(ticket, "Add to this ticket")
+                    }
+                    @if (OpenTickets.Count >= NextGenLimits.MaxOpenTickets)
+                    {
+                        <p class="dx-muted" style="margin: 0; font-size: 14px">When one of these is closed, you can ask a new question here.</p>
+                    }
+                }
+            </div>
         }
         else
         {
-            <div style="display: flex; justify-content: space-between; align-items: baseline">
-                <h4 id="ng-chat-title" style="margin-bottom: 4px">@View.Title</h4>
-                @if (!Docked)
-                {
-                    <a href="" @onclick="NewQuestion" @onclick:preventDefault="true">Ask something else</a>
-                }
-            </div>
-            <small>Ticket #@View.TaskId @if (View.AssignedRoleName != null) { <span>&middot; with @View.AssignedRoleName</span> }</small>
-        }
+            <div class="dx-stack">
+                <h1 class="dx-sr" id="ng-chat-title">Your conversation</h1>
+                <div class="dx-ticket">
+                    <div class="dx-ticket-stub"><small>Ticket</small><strong>#@View.TaskId</strong></div>
+                    <div class="dx-ticket-body">
+                        <div class="dx-ticket-title">
+                            <strong>@View.Title</strong>
+                            <span>@StateLine</span>
+                        </div>
+                        <div class="dx-row" style="gap: 8px">
+                            <span class="dx-pill @PillClass(View.Status)">@View.Status</span>
+                            <a href="" @onclick="NewQuestion" @onclick:preventDefault="true">Ask something else</a>
+                        </div>
+                    </div>
+                </div>
 
-        @* New answers are announced to screen readers *@
-        <div class="ng-chat-log" role="log" aria-live="polite" aria-labelledby="ng-chat-title">
-            @if (View != null)
-            {
-                @foreach (var message in View.Messages)
+                @if (Session != null)
                 {
-                    <div class="ng-msg @(message.Author == MessageAuthor.Customer ? "ng-msg-me" : "ng-msg-them")">
-                        <div class="ng-msg-who">@message.AuthorName</div>
-                        <div class="ng-msg-body">@((MarkupString)message.Html)</div>
-                        @if (message.Sources.Count > 0)
+                    <div class="dx-helpbar" role="status">
+                        <span><strong>Helping you on @Session.SiteOrigin</strong><br />Ends in @MinutesLeft minutes</span>
+                        <button type="button" class="dx-btn" @onclick="StopScreenHelp">Stop</button>
+                    </div>
+                }
+
+                @* New answers are announced to screen readers *@
+                <div class="dx-thread ng-chat-log" role="log" aria-live="polite" aria-labelledby="ng-chat-title">
+                    @Thread
+                </div>
+
+                @if (Notice != "")
+                {
+                    <div class="dx-note @(NoticeIsProblem || View.TurnsLeft == 0 ? "" : "dx-note-info")" role="status">@if (NoticeIsProblem) { @WarnIcon }<span>@Notice</span></div>
+                }
+
+                @if (ConsentSite != null)
+                {
+                    @* Nothing is allowed until the customer ticks the box and clicks Allow, and the approval has been recorded *@
+                    <div class="dx-consent">
+                        <h2 class="dx-h2">Let @AiName help on @(ConsentSite.IsHelpDesk ? "this page" : "that site")?</h2>
+                        @if (Sites.Count > 1)
                         {
-                            <div class="ng-msg-sources">
-                                From our help pages:
-                                @foreach (var source in message.Sources)
-                                {
-                                    <span class="ng-source">@source.Title</span>
-                                }
+                            <div class="dx-field">
+                                <label for="ng-consent-site">Where</label>
+                                <select id="ng-consent-site" class="dx-select" @onchange="@(e => ConsentSite = Sites.First(x => x.Origin == e.Value?.ToString()))">
+                                    @foreach (var site in Sites)
+                                    {
+                                        <option value="@site.Origin" selected="@(site.Origin == ConsentSite.Origin)">@(site.IsHelpDesk ? "This help desk" : site.Origin)</option>
+                                    }
+                                </select>
                             </div>
                         }
+                        <p style="margin: 0">@AiName would like to help you on <strong>@(ConsentSite.IsHelpDesk ? "this help desk" : ConsentSite.Origin)</strong>: highlight things, move between pages and fill in fields.</p>
+                        <p style="margin: 0">It can't see your passwords, other websites or other programs. You can stop it at any time. We record this approval with your IP address.</p>
+                        <label class="dx-check"><input type="checkbox" @bind="ConsentTicked" /> I agree to this for the next 30 minutes</label>
+                        <div class="dx-row">
+                            <button type="button" class="dx-btn dx-btn-blue" disabled="@(!ConsentTicked || Busy)" @onclick="AllowScreenHelp">Allow</button>
+                            <button type="button" class="dx-btn" @onclick="@(() => ConsentSite = null)">No thanks</button>
+                        </div>
                     </div>
                 }
-            }
-            @if (Busy)
-            {
-                <div class="ng-msg ng-msg-them" aria-label="@(AiName + " is writing")">
-                    <div class="ng-msg-who">@AiName</div>
-                    <div class="ng-msg-body"><RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="width: 120px" /></div>
-                </div>
-            }
-        </div>
 
-        @if (Notice != "")
-        {
-            <div class="alert @(NoticeIsProblem ? "alert-warning" : "alert-info")" role="status">@Notice</div>
-        }
+                @if (PairingLink != null)
+                {
+                    <div class="dx-card">
+                        <p style="margin: 0 0 12px">Open the site in a new tab. @AiName will help you there, and this chat stays open here.</p>
+                        <div class="dx-row">
+                            <a class="dx-btn dx-btn-blue" href="@PairingLink" target="_blank" rel="noopener">Open @Session?.SiteOrigin</a>
+                            <span class="dx-small">The link works once, for 2 minutes.</span>
+                        </div>
+                    </div>
+                }
 
-        @if (OpenTickets.Count > 0 && View == null)
-        {
-            <div style="margin-bottom: 15px">
-                <b>Your open tickets</b>
-                <ul>
-                    @foreach (var ticket in OpenTickets)
+                <div class="dx-row">
+                    @if (NeedsRetry && !Busy)
                     {
-                        <li>
-                            @if (ticket.AiState != null)
-                            {
-                                <a href="" @onclick="@(() => Open(ticket.TaskId))" @onclick:preventDefault="true">#@ticket.TaskId @ticket.Title</a>
-                            }
-                            else
-                            {
-                                <a href="@($"tickets/{ticket.TaskId}")">#@ticket.TaskId @ticket.Title</a>
-                            }
-                            <small> (@ticket.Status)</small>
-                        </li>
+                        <button type="button" class="dx-btn dx-btn-primary" @onclick="Retry">Try again</button>
                     }
-                </ul>
-            </div>
-        }
-
-        @if (ConsentSite != null)
-        {
-            @* Nothing is allowed until the customer ticks the box and clicks Allow, and the approval has been recorded *@
-            <RadzenCard Style="margin-bottom: 12px; border: 2px solid #1b6ec2">
-                <b>Let @AiName help you on the page?</b>
-                @if (Sites.Count > 1)
-                {
-                    <div style="margin: 8px 0">
-                        <RadzenDropDown @bind-Value=@ConsentSite Data=@Sites TextProperty="Origin" TValue="ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite" Style="width: 100%" />
-                    </div>
-                }
-                <p style="margin: 8px 0">@ScreenText.Consent(AiName, ConsentSite.IsHelpDesk ? "this help desk" : ConsentSite.Origin)</p>
-                <div>
-                    <RadzenCheckBox @bind-Value=@ConsentTicked Name="NgConsent" TValue="bool" />
-                    <RadzenLabel Text="I allow this" Component="NgConsent" Style="margin-left: 8px" />
-                </div>
-                <div style="margin-top: 10px">
-                    <RadzenButton Text="Allow" ButtonStyle="ButtonStyle.Success" Disabled="@(!ConsentTicked || Busy)" Click="@AllowScreenHelp" />
-                    <RadzenButton Text="No thanks" ButtonStyle="ButtonStyle.Light" Click="@(() => ConsentSite = null)" Style="margin-left: 8px" />
-                </div>
-            </RadzenCard>
-        }
-
-        @if (PairingLink != null)
-        {
-            <RadzenCard Style="margin-bottom: 12px">
-                <p style="margin-bottom: 8px">Open the site in a new tab. @AiName will help you there, and this chat stays open here.</p>
-                <a class="btn btn-primary" href="@PairingLink" target="_blank" rel="noopener">Open @Session?.SiteOrigin</a>
-                <small style="margin-left: 10px">The link works once, for 2 minutes.</small>
-            </RadzenCard>
-        }
-
-        @if (NeedsRetry && !Busy)
-        {
-            <RadzenButton Text="Try again" Icon="refresh" Click="@Retry" Style="margin-bottom: 10px" />
-        }
-
-        @if (CanType)
-        {
-            <div>
-                <label for="ng-chat-box" class="visually-hidden">Your message</label>
-                <RadzenTextArea @bind-Value=@Text id="ng-chat-box" Rows="@(View == null ? 4 : 3)" Style="width: 100%" Disabled="@Busy"
-                                Placeholder="@(View == null ? "Describe what you need help with" : "Write a reply")"
-                                @oninput="@(e => Text = e.Value?.ToString() ?? "")" data-ai-id="chat-box" />
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 6px">
-                    <div>
-                        <RadzenButton Text="Send" Icon="send" Click="@Send" Disabled="@(Busy || string.IsNullOrWhiteSpace(Text))" />
-                        @if (SpeechSupported)
-                        {
-                            @* Speech only fills the text box. The browser may send the audio to its maker's service. *@
-                            <RadzenSpeechToTextButton Change="@OnSpeech" Language="en-US" Style="margin-left: 8px"
-                                                      Title="Speak your question. Your browser may send your voice to its maker to turn it into text."
-                                                      StopTitle="Stop listening" />
-                        }
-                    </div>
-                    <small style="@(Text.Length > NextGenLimits.MaxMessageChars ? "color: #c00; font-weight: bold" : "")" aria-live="off">
-                        @Text.Length.ToString("N0") / @NextGenLimits.MaxMessageChars.ToString("N0")
-                        @if (View != null && View.State == AiTicketState.Chatting)
-                        {
-                            <span> &middot; @View.TurnsLeft replies left</span>
-                        }
-                    </small>
-                </div>
-            </div>
-        }
-
-        @if (View != null && !Busy && (View.State == AiTicketState.Chatting || View.State == AiTicketState.Escalated))
-        {
-            <div style="margin-top: 12px">
-                @if (HasAnswer || View.State == AiTicketState.Escalated)
-                {
-                    <RadzenButton Text="That solved it" Icon="check" ButtonStyle="ButtonStyle.Success" Click="@Solve" />
-                }
-                @if (View.State == AiTicketState.Chatting)
-                {
-                    <RadzenButton Text="Send to the team" Icon="support_agent" ButtonStyle="ButtonStyle.Secondary" Click="@SendToTeam" Style="margin-left: 8px" />
-                    @if (Sites.Count > 0 && Session == null && ConsentSite == null)
+                    @if (!Busy && (View.State == AiTicketState.Chatting || View.State == AiTicketState.Escalated))
                     {
-                        <RadzenButton Text="Show me on the page" Icon="ads_click" ButtonStyle="ButtonStyle.Light" Click="@AskConsent" Style="margin-left: 8px" />
+                        @if (HasAnswer || View.State == AiTicketState.Escalated)
+                        {
+                            <button type="button" class="dx-btn dx-btn-dark" @onclick="Solve">
+                                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12l5 5L20 6" /></svg>That solved it
+                            </button>
+                        }
+                        @if (View.State == AiTicketState.Chatting)
+                        {
+                            <button type="button" class="dx-btn" @onclick="SendToTeam">Send to the team</button>
+                            @if (Sites.Count > 0 && Session == null && ConsentSite == null)
+                            {
+                                <button type="button" class="dx-btn" @onclick="AskConsent">Show me on the page</button>
+                            }
+                        }
                     }
+                </div>
+
+                @if (CanType)
+                {
+                    <div class="dx-ask">
+                        <label for="ng-chat-box" class="dx-sr">Your reply</label>
+                        <textarea id="ng-chat-box" rows="2" @bind="Text" @bind:event="oninput" disabled="@Busy" placeholder="@(View.State == AiTicketState.Chatting ? "Still stuck? Tell us more" : "Write a reply")" data-ai-id="chat-box" data-ai-label="Your reply"></textarea>
+                        <div class="dx-ask-bar">
+                            @SpeakButton
+                            <span class="dx-ask-count @(Text.Length > NextGenLimits.MaxMessageChars ? "dx-over" : "")">@Text.Length.ToString("N0") of @NextGenLimits.MaxMessageChars.ToString("N0") characters</span>
+                            <button type="button" class="dx-btn dx-btn-primary" style="margin-left: auto" @onclick="Send" disabled="@(Busy || string.IsNullOrWhiteSpace(Text))">Reply</button>
+                        </div>
+                    </div>
                 }
             </div>
         }
-    }
-</div>
+    </div>
+}
 
 @code {
     [CascadingParameter]
@@ -223,6 +268,113 @@
     IReadOnlyList<OpenTicket> OpenTickets = new List<OpenTicket>();
     bool StartAllowed = true;
 
+    // ---- Pieces of markup used in more than one place ----
+    RenderFragment WarnIcon => @<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 4L2.5 20h19zM12 10v4M12 17v.5" /></svg>;
+
+    RenderFragment SpeakButton => @<text>
+        @if (SpeechSupported)
+        {
+            @* Speech only fills the text box. The browser may send the audio to its maker's service. *@
+            <RadzenSpeechToTextButton Change="@OnSpeech" Language="en-US"
+                                      Title="Speak your question. Your browser may send your voice to its maker to turn it into text."
+                                      StopTitle="Stop listening" />
+        }
+    </text>;
+
+    RenderFragment Thread => @<text>
+        @if (View != null)
+        {
+            @foreach (var message in View.Messages)
+            {
+                @if (message.Author == MessageAuthor.Customer)
+                {
+                    <div class="dx-bubble">@((MarkupString)message.Html)</div>
+                }
+                else
+                {
+                    <div class="dx-ai">
+                        <span class="dx-ai-badge" aria-hidden="true">@(message.Author == MessageAuthor.Ai ? "AI" : Initials(message.AuthorName))</span>
+                        <div class="dx-ai-main">
+                            <span class="dx-ai-name">@message.AuthorName</span>
+                            <div class="dx-ai-body">@((MarkupString)message.Html)</div>
+                            @if (message.Sources.Count > 0)
+                            {
+                                <div class="dx-sources" aria-label="From our help pages">
+                                    @foreach (var source in message.Sources)
+                                    {
+                                        <span class="dx-source">
+                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6zM14 3v4h4" /></svg>@source.Title
+                                        </span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+            }
+        }
+        @if (Busy)
+        {
+            <div class="dx-ai" aria-label="@(AiName + " is writing")">
+                <span class="dx-ai-badge" aria-hidden="true">AI</span>
+                <div class="dx-ai-main">
+                    <span class="dx-ai-name">@AiName</span>
+                    <div class="dx-ai-body dx-muted">Looking through the knowledgebase&hellip;</div>
+                </div>
+            </div>
+        }
+    </text>;
+
+    RenderFragment TicketCard(OpenTicket ticket, string action) => @<div class="dx-ticket">
+        <div class="dx-ticket-stub"><small>Ticket</small><strong>#@ticket.TaskId</strong></div>
+        <div class="dx-ticket-body">
+            <div class="dx-ticket-title">
+                <strong>@ticket.Title</strong>
+                <span>@TicketLine(ticket)</span>
+            </div>
+            <div class="dx-row" style="gap: 8px">
+                <span class="dx-pill @PillClass(ticket.Status)">@ticket.Status</span>
+                @if (ticket.AiState != null)
+                {
+                    <a href="" @onclick="@(() => Open(ticket.TaskId))" @onclick:preventDefault="true">@action</a>
+                }
+                else
+                {
+                    <a href="@($"tickets/{ticket.TaskId}")">@action</a>
+                }
+            </div>
+        </div>
+    </div>;
+
+    static string PillClass(string status) => status switch
+    {
+        "New" => "dx-pill-new",
+        "Active" => "dx-pill-active",
+        "Resolved" => "dx-pill-resolved",
+        _ => "",
+    };
+
+    static string Initials(string name) =>
+        string.Concat((name ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(x => char.ToUpperInvariant(x[0])));
+
+    string TicketLine(OpenTicket ticket) => ticket.AiState switch
+    {
+        AiTicketState.Chatting => "Chatting with " + AiName,
+        AiTicketState.Escalated => "With the team",
+        null => "Ticket",
+        _ => "Closed",
+    };
+
+    string StateLine => View.State switch
+    {
+        AiTicketState.Chatting => $"Chatting with {AiName}. {View.TurnsLeft} of {NextGenLimits.MaxTurns} replies left.",
+        AiTicketState.Escalated => View.AssignedRoleName != null ? "With " + View.AssignedRoleName + ". " + AiName + " follows up by email." : "With the team. " + AiName + " follows up by email.",
+        AiTicketState.Solved => "Closed by you",
+        _ => "Closed: we didn't hear back",
+    };
+
+    int MinutesLeft => Session == null ? 0 : Math.Max(0, (int)Math.Ceiling((Session.UntilUtc - DateTime.UtcNow).TotalMinutes));
+
     // ---- Screen help ----
     IReadOnlyList<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite> Sites = new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
     ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenSessionInfo Session;
@@ -241,7 +393,17 @@
     bool NeedsRetry => (View != null && View.NeedsRetry) || (View == null && PendingId != Guid.Empty && PendingText != "");
     bool CanType => View == null ? StartAllowed : View.CanType;
 
-    void OnScreenStateChanged() => InvokeAsync(StateHasChanged);
+    // Screen help started or stopped. When it stops, the page's own chat takes over again
+    // and must show what was said in the docked panel.
+    void OnScreenStateChanged() => InvokeAsync(async () =>
+    {
+        if (!Docked && _ScreenState.DockedTaskId == null && View != null && Actor != null)
+        {
+            await ReloadAsync();
+        }
+
+        StateHasChanged();
+    });
 
     protected override async Task OnInitializedAsync()
     {

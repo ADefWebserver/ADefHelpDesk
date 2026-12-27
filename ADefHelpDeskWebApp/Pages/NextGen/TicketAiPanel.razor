@@ -8,145 +8,187 @@
 @inject ILogStore _LogStore
 @inject NextGenSettings _Settings
 
-@* The staff side of an AI ticket: what the AI tried, the staff thread, the email draft and page proposals.
-   The customer never sees this panel or the thread in it. *@
+@* The staff side of an AI ticket: what the customer was told, how the AI searched, the staff thread,
+   the email draft and page proposals. The customer never sees this panel or the thread in it. *@
 @if (Thread != null)
 {
     @if (Message != "")
     {
-        <div class="alert @(MessageOk ? "alert-success" : "alert-danger")" role="alert">@Message</div>
+        <div class="dx-note @(MessageOk ? "dx-note-ok" : "dx-note-error")" role="status" style="margin-bottom: 14px"><span>@Message</span></div>
     }
 
-    <RadzenCard Style="margin-bottom: 12px">
-        <b>What @Thread.AiName tried</b>
-        <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="@StateText" Style="margin-left: 8px" />
-        @if (!string.IsNullOrWhiteSpace(Thread.StaffSummary))
-        {
-            <p style="margin: 8px 0 4px 0"><b>Summary:</b> @Thread.StaffSummary</p>
-        }
-        @if (!string.IsNullOrWhiteSpace(Thread.RoutingReason))
-        {
-            <p style="margin: 4px 0"><b>Why it was sent here:</b> @Thread.RoutingReason</p>
-        }
-        @if (AiLog.Count == 0)
-        {
-            <p style="margin: 4px 0"><small>The AI did not search for this ticket.</small></p>
-        }
-        else
-        {
-            <table class="table table-sm" style="margin-top: 8px; font-size: 13px">
-                <thead><tr><th>When</th><th>Step</th><th>Searched for / read</th><th>Pages</th><th>Result</th><th>Tokens</th></tr></thead>
-                <tbody>
-                    @foreach (var row in AiLog)
-                    {
-                        <tr>
-                            <td>@row.CreatedUtc.ToLocalTime().ToString("g")</td>
-                            <td>@StepText(row.Step)</td>
-                            <td>@row.Query</td>
-                            <td>@row.Pages.Replace(";", ", ")</td>
-                            <td>@row.Outcome</td>
-                            <td>@(row.InputTokens + row.OutputTokens)</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-            @if (AiLogContinuation != null)
-            {
-                <RadzenButton Text="Load more" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Click="@LoadAiLog" />
-            }
-        }
-    </RadzenCard>
-
-    <RadzenCard Style="margin-bottom: 12px">
-        <b>Tell @Thread.AiName the answer</b>
-        <p><small>Explain what the customer should do. @Thread.AiName writes the email for you to approve, and may propose a help page so the next customer is answered without staff. The customer cannot see this thread.</small></p>
-        <div class="ng-panel-thread">
-            @foreach (var item in Thread.Messages)
-            {
-                <div class="ng-msg @(item.Author == MessageAuthor.Ai ? "ng-msg-them" : "ng-msg-me")">
-                    <div class="ng-msg-who">@item.AuthorName &middot; @item.Created.ToString("g")</div>
-                    <div class="ng-msg-body">@((MarkupString)item.Html)</div>
+    <div class="dx-two">
+        <div>
+            <section class="dx-card">
+                <div class="dx-card-head">
+                    <h2 class="dx-h2">What the customer was told</h2>
+                    <span class="dx-pill dx-pill-ai">@StateText</span>
                 </div>
-            }
-            @if (Busy)
-            {
-                <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
-            }
-        </div>
-        <RadzenTextArea @bind-Value=@Text Rows="3" Style="width: 100%" Disabled="@Busy" Placeholder="@($"Tell {Thread.AiName} what the answer is")" />
-        <div style="margin-top: 6px">
-            <InputFile OnChange="@OnFiles" multiple disabled="@Busy" />
-            <small>Up to 5 files, 10 MB each. Images and plain text are read by the AI; other files are listed by name.</small>
-            @if (Files.Count > 0)
-            {
-                <div><small>Attached: @string.Join(", ", Files.Select(x => x.FileName)) <a href="" @onclick="@(() => Files.Clear())" @onclick:preventDefault="true">remove</a></small></div>
-            }
-        </div>
-        <div style="margin-top: 8px">
-            <RadzenButton Text="Send" Icon="send" Click="@Send" Disabled="@(Busy || (string.IsNullOrWhiteSpace(Text) && Files.Count == 0))" />
-            @if (Thread.LastCustomerCommentId.HasValue && SuggestionsOn)
-            {
-                <RadzenButton Text="Suggest a reply" Icon="lightbulb" ButtonStyle="ButtonStyle.Light" Click="@Suggest" Disabled="@Busy" Style="margin-left: 8px" />
-            }
-        </div>
-        @if (Suggestion != null)
-        {
-            <div style="margin-top: 10px; border-left: 3px solid #ffb300; padding-left: 10px">
-                <b>Suggested reply</b> <small>(not sent; copy what is useful)</small>
-                <div>@((MarkupString)MarkdownRenderer.ToHtml(Suggestion))</div>
-            </div>
-        }
-    </RadzenCard>
+                <div class="dx-thread" style="gap: 16px; padding: 0">
+                    @foreach (var item in Thread.Conversation)
+                    {
+                        @if (item.Author == MessageAuthor.Customer)
+                        {
+                            <div class="dx-bubble" style="align-self: stretch; max-width: none; margin-left: 34px">@((MarkupString)item.Html)</div>
+                        }
+                        else
+                        {
+                            <div class="dx-ai">
+                                <span class="dx-ai-badge" aria-hidden="true">@(item.Author == MessageAuthor.Ai ? "AI" : "S")</span>
+                                <div class="dx-ai-main">
+                                    <span class="dx-ai-name">@item.AuthorName</span>
+                                    <div class="dx-ai-body">@((MarkupString)item.Html)</div>
+                                    @if (item.Sources.Count > 0)
+                                    {
+                                        <div class="dx-sources">
+                                            @foreach (var source in item.Sources)
+                                            {
+                                                <a class="dx-source" href="@("knowledgebase?page=" + Uri.EscapeDataString(source.Path))" target="_blank">@source.Path</a>
+                                            }
+                                        </div>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    }
+                </div>
+            </section>
 
-    @if (Draft != null)
-    {
-        <RadzenCard Style="margin-bottom: 12px">
-            <b>Email to the customer</b> <small>(nothing is sent until you click Send)</small>
-            <div style="margin-top: 8px">
-                <RadzenLabel Text="Subject" Component="DraftSubject" />
-                <RadzenTextBox @bind-Value=@DraftSubject Name="DraftSubject" MaxLength="200" Style="width: 100%" />
-            </div>
-            <RadzenTabs Style="margin-top: 8px">
-                <Tabs>
-                    <RadzenTabsItem Text="Write">
-                        <RadzenTextArea @bind-Value=@DraftBody Rows="8" Style="width: 100%" />
-                    </RadzenTabsItem>
-                    <RadzenTabsItem Text="Preview">
-                        <p>Hello ...,</p>
-                        <div>@((MarkupString)MarkdownRenderer.ToHtml(DraftBody))</div>
-                        <p>@(DraftAsMe ? Actor.DisplayName : Thread.AiName + ", AI assistant")</p>
-                    </RadzenTabsItem>
-                </Tabs>
-            </RadzenTabs>
-            <div style="margin-top: 8px">
-                <RadzenCheckBox @bind-Value=@DraftAsMe Name="DraftAsMe" TValue="bool" />
-                <RadzenLabel Text="@($"Send as me ({Actor.DisplayName}) instead of {Thread.AiName}")" Component="DraftAsMe" Style="margin-left: 8px" />
-            </div>
-            <div style="margin-top: 4px">
-                <RadzenCheckBox @bind-Value=@ResolveTicket Name="DraftResolve" TValue="bool" />
-                <RadzenLabel Text="Also set the ticket to Resolved" Component="DraftResolve" Style="margin-left: 8px" />
-            </div>
-            <div style="margin-top: 10px">
-                <RadzenButton Text="Send" Icon="mail" ButtonStyle="ButtonStyle.Success" Click="@Approve" Disabled="@Busy" />
-                <RadzenButton Text="Save draft" ButtonStyle="ButtonStyle.Light" Click="@SaveDraft" Disabled="@Busy" Style="margin-left: 8px" />
-                <RadzenButton Text="Discard" ButtonStyle="ButtonStyle.Danger" Click="@Discard" Disabled="@Busy" Style="margin-left: 8px" />
-            </div>
-        </RadzenCard>
-    }
-
-    @if (Thread.Proposals.Count > 0)
-    {
-        <RadzenCard>
-            <b>Proposed help pages from this ticket</b>
-            <ul style="margin-bottom: 4px">
-                @foreach (var proposal in Thread.Proposals)
+            <section class="dx-card">
+                <h2 class="dx-h2" style="margin-bottom: 12px">How the AI searched</h2>
+                @if (!string.IsNullOrWhiteSpace(Thread.StaffSummary))
                 {
-                    <li>@proposal.Title <small>(@proposal.Path)</small></li>
+                    <p style="margin: 0 0 12px"><strong>Summary:</strong> @Thread.StaffSummary</p>
                 }
-            </ul>
-            <a href="knowledgeproposals">Review and apply</a>
-        </RadzenCard>
-    }
+                @if (AiLog.Count == 0)
+                {
+                    <p class="dx-muted" style="margin: 0">The AI did not search for this ticket.</p>
+                }
+                else
+                {
+                    <ul class="dx-log">
+                        @foreach (var row in AiLog.AsEnumerable().Reverse())
+                        {
+                            <li><strong>@LogTitle(row)</strong><span>@LogDetail(row)</span></li>
+                        }
+                    </ul>
+                    @if (AiLogContinuation != null)
+                    {
+                        <button type="button" class="dx-btn dx-btn-small" style="margin-top: 8px" @onclick="LoadAiLog">Load more</button>
+                    }
+                }
+            </section>
+        </div>
+
+        <div>
+            <section class="dx-card">
+                <h2 class="dx-h2">Teach the AI</h2>
+                <p class="dx-muted" style="margin: 6px 0 14px">Only staff see this. Say what the answer is, and @Thread.AiName writes to the customer.</p>
+                <div class="dx-thread" style="gap: 16px; padding: 0 0 12px">
+                    @foreach (var item in Thread.Messages)
+                    {
+                        @if (item.Author == MessageAuthor.Ai)
+                        {
+                            <div class="dx-ai">
+                                <span class="dx-ai-badge" aria-hidden="true">AI</span>
+                                <div class="dx-ai-main">
+                                    <span class="dx-ai-name">@item.AuthorName</span>
+                                    <div class="dx-ai-body">@((MarkupString)item.Html)</div>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="dx-bubble dx-bubble-grey" style="margin-left: 34px" title="@($"{item.AuthorName}, {item.Created:g}")">@((MarkupString)item.Html)</div>
+                        }
+                    }
+                    @if (Busy)
+                    {
+                        <div class="dx-ai">
+                            <span class="dx-ai-badge" aria-hidden="true">AI</span>
+                            <div class="dx-ai-main"><span class="dx-ai-name">@Thread.AiName</span><div class="dx-ai-body dx-muted">Working on it&hellip;</div></div>
+                        </div>
+                    }
+                </div>
+                <div class="dx-field">
+                    <label for="ai-reply">Reply to the AI</label>
+                    <textarea id="ai-reply" class="dx-textarea" rows="2" @bind="Text" @bind:event="oninput" disabled="@Busy"></textarea>
+                </div>
+                @if (Files.Count > 0)
+                {
+                    <p class="dx-small" style="margin: 6px 0 0">Attached: @string.Join(", ", Files.Select(x => x.FileName)) <a href="" @onclick="@(() => Files.Clear())" @onclick:preventDefault="true">remove</a></p>
+                }
+                <div class="dx-row" style="margin-top: 10px">
+                    <label class="dx-btn" style="margin: 0" title="Up to 5 files, 10 MB each. Images and plain text are read by the AI; other files are listed by name.">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 12l6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l7-7" /></svg>
+                        Attach a file
+                        <InputFile OnChange="@OnFiles" multiple disabled="@Busy" class="dx-sr" />
+                    </label>
+                    <button type="button" class="dx-btn dx-btn-blue" @onclick="Send" disabled="@(Busy || (string.IsNullOrWhiteSpace(Text) && Files.Count == 0))">Send to AI</button>
+                    @if (Thread.LastCustomerCommentId.HasValue && SuggestionsOn)
+                    {
+                        <button type="button" class="dx-btn" @onclick="Suggest" disabled="@Busy">Suggest a reply</button>
+                    }
+                </div>
+                @if (Suggestion != null)
+                {
+                    <div class="dx-inset" style="margin-top: 12px">
+                        <strong>Suggested reply</strong> <span class="dx-small">(not sent; copy what is useful)</span>
+                        <div>@((MarkupString)MarkdownRenderer.ToHtml(Suggestion))</div>
+                    </div>
+                }
+            </section>
+
+            @if (Draft != null)
+            {
+                <section class="dx-card">
+                    <div class="dx-card-head">
+                        <h2 class="dx-h2">Email to @(Thread.CustomerName.Length > 0 ? Thread.CustomerName.Split(' ')[0] : "the customer")</h2>
+                        <span class="dx-pill">Draft</span>
+                    </div>
+                    <div class="dx-stack" style="gap: 12px">
+                        <div class="dx-field">
+                            <label for="draft-subject">Subject</label>
+                            <input id="draft-subject" class="dx-input" maxlength="200" @bind="DraftSubject" />
+                        </div>
+                        <div class="dx-field">
+                            <label for="draft-body">Message</label>
+                            <textarea id="draft-body" class="dx-textarea" rows="7" @bind="DraftBody"></textarea>
+                        </div>
+                        <div class="dx-field">
+                            <label for="draft-as">Send as</label>
+                            <select id="draft-as" class="dx-select" @bind="DraftAsText">
+                                <option value="ai">@Thread.AiName</option>
+                                <option value="me">Me (@Actor.DisplayName)</option>
+                            </select>
+                        </div>
+                        <label class="dx-check"><input type="checkbox" @bind="ResolveTicket" /> Resolve the ticket when sent</label>
+                        <div class="dx-row">
+                            <button type="button" class="dx-btn dx-btn-primary" @onclick="Approve" disabled="@Busy">Send</button>
+                            <button type="button" class="dx-btn" @onclick="SaveDraft" disabled="@Busy">Save draft</button>
+                            <button type="button" class="dx-btn" @onclick="Discard" disabled="@Busy">Discard</button>
+                        </div>
+                        <p class="dx-small" style="margin: 0">Nothing is sent until you choose Send.</p>
+                    </div>
+                </section>
+            }
+
+            @if (Thread.Proposals.Count > 0)
+            {
+                <section class="dx-card">
+                    <div class="dx-card-head">
+                        <h2 class="dx-h2">Change to the knowledgebase</h2>
+                        <span class="dx-pill dx-pill-warn">Needs approval</span>
+                    </div>
+                    @foreach (var proposal in Thread.Proposals)
+                    {
+                        <p style="margin: 0 0 6px"><strong>@proposal.Path</strong> <span class="dx-small">@(proposal.Kind == "EditPage" ? "edit" : "new page")</span><br /><span class="dx-muted">@proposal.Reason</span></p>
+                    }
+                    <a class="dx-btn" href="knowledgeproposals">Review and apply</a>
+                </section>
+            }
+        </div>
+    </div>
 }
 
 @code {
@@ -182,6 +224,39 @@
         AiTicketState.Solved => "Solved by the customer",
         AiTicketState.TimedOut => "Closed: no reply",
         _ => "AI follows up",
+    };
+
+    // The Send as select works with text
+    string DraftAsText
+    {
+        get => DraftAsMe ? "me" : "ai";
+        set => DraftAsMe = value == "me";
+    }
+
+    string LogTitle(AiLogRow row) => row.Step switch
+    {
+        "kb_search" => $"Searched \"{row.Query}\"",
+        "kb_read" => $"Read {row.Query}",
+        "answer" => "Answered the customer",
+        "route" => "Sent to the team",
+        "staff" => "Staff thread",
+        "suggest" => "Suggested a reply",
+        _ => row.Step,
+    };
+
+    string LogDetail(AiLogRow row) => row.Step switch
+    {
+        "kb_search" => row.Pages.Length == 0 ? "Found nothing" : "Found " + row.Pages.Replace(";", " and "),
+        "kb_read" => row.Outcome == "ok" ? "Used for the answer" : "Page not found",
+        "answer" => row.Outcome switch
+        {
+            "answered" => "From " + row.Pages.Replace(";", " and "),
+            "not_answered" => "Could not answer from the help pages",
+            "not_english" => "The message was not in English",
+            _ => row.Outcome,
+        },
+        "route" => string.IsNullOrWhiteSpace(Thread.RoutingReason) ? row.Outcome : Thread.RoutingReason,
+        _ => row.Outcome == "ok" ? row.CreatedUtc.ToLocalTime().ToString("g") : row.Outcome,
     };
 
     string StepText(string step) => step switch

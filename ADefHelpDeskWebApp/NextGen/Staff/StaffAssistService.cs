@@ -40,7 +40,15 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
     {
         /// <summary>The customer's newest visible comment, for "Suggest a reply". Null when there is none.</summary>
         public int? LastCustomerCommentId { get; init; }
+
+        /// <summary>What the customer was told: the conversation the customer sees, oldest first.</summary>
+        public IReadOnlyList<StaffConversationMessage> Conversation { get; init; } = Array.Empty<StaffConversationMessage>();
+
+        /// <summary>The requester's name, for "Email to ...".</summary>
+        public string CustomerName { get; init; } = "";
     }
+
+    public sealed record StaffConversationMessage(MessageAuthor Author, string AuthorName, string Html, DateTime Created, IReadOnlyList<KbSource> Sources);
 
     public interface IStaffAssistService
     {
@@ -146,8 +154,59 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
                                        orderby detail.DetailId descending
                                        select (int?)detail.DetailId).FirstOrDefaultAsync(ct);
 
+            // The conversation the customer sees
+            var visible = await (from side in context.AdefHelpDeskAiTicketDetail.AsNoTracking()
+                                 join detail in context.AdefHelpDeskTaskDetails.AsNoTracking() on side.DetailId equals detail.DetailId
+                                 where detail.TaskId == taskId && side.Thread == (byte)MessageThread.Customer && detail.DetailType == DetailTypes.Visible
+                                 orderby detail.DetailId
+                                 select new { side.Author, detail.Description, detail.InsertDate, detail.UserId, side.SourcesJson }).ToListAsync(ct);
+
+            var task = await context.AdefHelpDeskTasks.AsNoTracking().FirstAsync(x => x.TaskId == taskId, ct);
+            string customerName = task.RequesterName ?? "";
+
+            if (task.RequesterUserId > 0)
+            {
+                var requester = await context.AdefHelpDeskUsers.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == task.RequesterUserId, ct);
+                if (requester != null)
+                {
+                    customerName = (requester.FirstName + " " + requester.LastName).Trim();
+                }
+            }
+
+            var staffIds = visible.Where(x => x.Author == (byte)MessageAuthor.Staff).Select(x => x.UserId).Distinct().ToList();
+            var staffNames = await context.AdefHelpDeskUsers.AsNoTracking().Where(x => staffIds.Contains(x.UserId))
+                .ToDictionaryAsync(x => x.UserId, x => (x.FirstName + " " + x.LastName).Trim(), ct);
+
+            var conversation = visible.Select(x => new StaffConversationMessage((MessageAuthor)x.Author,
+                x.Author == (byte)MessageAuthor.Ai ? options.AiName
+                    : x.Author == (byte)MessageAuthor.Staff ? (staffNames.TryGetValue(x.UserId, out var staffName) && staffName.Length > 0 ? staffName : "Staff")
+                    : (customerName.Length > 0 ? customerName : "Customer"),
+                HtmlCleaner.Clean(x.Description), x.InsertDate, ReadSources(x.SourcesJson))).ToList();
+
             return new StaffThreadView(taskId, ai.State, ai.StaffSummary, ai.RoutingReason, options.AiName, messages,
-                draft == null ? null : View(draft), proposals) { LastCustomerCommentId = lastCustomer };
+                draft == null ? null : View(draft), proposals)
+            {
+                LastCustomerCommentId = lastCustomer,
+                Conversation = conversation,
+                CustomerName = customerName,
+            };
+        }
+
+        private static IReadOnlyList<KbSource> ReadSources(string? json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+            {
+                return Array.Empty<KbSource>();
+            }
+
+            try
+            {
+                return JsonSerializer.Deserialize<List<KbSource>>(json) ?? new List<KbSource>();
+            }
+            catch (JsonException)
+            {
+                return Array.Empty<KbSource>();
+            }
         }
 
         // ---- Send -------------------------------------------------------------

@@ -17,6 +17,18 @@ Open the `web` resource from the Aspire dashboard. On first run the install wiza
 
 Open the `web` resource from the Aspire dashboard. Logs are kept in Azure Table Storage; locally that is the Azurite emulator, which Aspire starts for you (data in the `adefhelpdesk-storage-data` volume).
 
+### Local test accounts
+
+When the app runs in the **Development** environment (as it does under Aspire) and `DevTestAccounts:Enabled` is `true` in `appsettings.Development.json`, three accounts are created after the install or upgrade finishes, so that a developer or an AI coding agent can sign in on the normal sign-in page and test every screen:
+
+| Account | Who |
+| --- | --- |
+| `admin@adefhelpdesk.test` | Super Administrator |
+| `staff@adefhelpdesk.test` | Staff, member of the role "Desktop Support" (created if missing) |
+| `customer@adefhelpdesk.test` | Customer |
+
+The passwords are in `appsettings.Development.json`. Existing accounts are never changed. Nothing is created in any other environment, whatever the setting says. To stop it, set `DevTestAccounts:Enabled` to `false`; to remove the accounts, delete them in **User Manager**.
+
 ## Version 6
 
 ### Log storage is required
@@ -61,6 +73,8 @@ A Super Administrator can turn this on under **Administration, Next Generation A
 Before the mode can be turned on you need: an AI connection that passed **Test** (OpenAI, Azure OpenAI or Anthropic), one catch-all role with a member, SMTP settings, the site's public address, and working log storage. Add knowledgebase pages first: the AI answers only from pages marked **Customer**.
 
 The AI key can be kept out of the database by setting `Ai:ApiKey` in host configuration.
+
+**Another service that speaks the OpenAI API:** choose the provider **OpenAI** and fill in **Endpoint (optional)** with the service's https address. This was tested with Google Gemini (`https://generativelanguage.googleapis.com/v1beta/openai/`): the help desk sends back the extra data Gemini attaches to each tool call, which Gemini requires.
 
 ### MCP
 

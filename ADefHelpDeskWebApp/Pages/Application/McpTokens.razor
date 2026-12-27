@@ -6,110 +6,122 @@
 @inject ADefHelpDeskWebApp.NextGen.NextGenSettings _Settings
 @inject NavigationManager NavigationManager
 
-<h3>Access tokens</h3>
-
 @if (Actor == null)
 {
     @if (Loaded)
     {
-        <p>Please sign in to manage your access tokens.</p>
+        <h1 class="dx-title">MCP Tokens</h1>
+        <p class="dx-lead">Please sign in to manage your tokens.</p>
     }
 }
 else
 {
-    <p>
-        An access token lets an AI tool that supports MCP use this help desk as you. Treat a token like a password.
-        Tools that can only sign in with OAuth cannot connect.
-    </p>
+    <div class="dx-page-head">
+        <div>
+            <h1 class="dx-title">MCP Tokens</h1>
+            <p class="dx-lead">A token lets an AI app act as you, with your rights. It stops working when you revoke it.</p>
+        </div>
+    </div>
 
     @if (!CustomerOn && !AdminOn)
     {
-        <div class="alert alert-info" role="alert">MCP is switched off on this help desk. Tokens will work once an administrator turns it on.</div>
-    }
-    else
-    {
-        <ul>
-            @if (CustomerOn)
-            {
-                <li>Customer endpoint: <code>@(BaseUrl)mcp/customer</code></li>
-            }
-            @if (AdminOn && Actor.IsStaff)
-            {
-                <li>Administrator endpoint: <code>@(BaseUrl)mcp/admin</code></li>
-            }
-        </ul>
+        <div class="dx-note dx-note-info" style="margin-bottom: 18px"><span>MCP is switched off on this help desk. Tokens will work once an administrator turns it on.</span></div>
     }
 
     @if (Message != "")
     {
-        <div class="alert alert-danger" role="alert">@Message</div>
+        <div class="dx-note dx-note-error" role="status" style="margin-bottom: 18px"><span>@Message</span></div>
     }
+
+    <section class="dx-card">
+        <h2 class="dx-h2" style="margin-bottom: 14px">Create a token</h2>
+        <div class="dx-grid">
+            <div class="dx-field">
+                <label for="tk-name">Name</label>
+                <input id="tk-name" class="dx-input" maxlength="100" @bind="Name" placeholder="My laptop" />
+            </div>
+            <div class="dx-field">
+                <label for="tk-scope">Use it for</label>
+                <select id="tk-scope" class="dx-select" @bind="Scope">
+                    @foreach (var scope in Scopes)
+                    {
+                        <option value="@scope.Value">@scope.Text</option>
+                    }
+                </select>
+            </div>
+            <div class="dx-field">
+                <label for="tk-days">Expires</label>
+                <select id="tk-days" class="dx-select" @bind="Days">
+                    <option value="30">In 30 days</option>
+                    <option value="90">In 90 days</option>
+                    <option value="180">In 180 days</option>
+                    <option value="365">In 365 days</option>
+                </select>
+            </div>
+        </div>
+        <div style="margin-top: 14px"><button type="button" class="dx-btn dx-btn-primary" @onclick="Create">Create token</button></div>
+    </section>
 
     @if (NewToken != null)
     {
-        <div class="alert alert-success" role="alert">
-            <b>Copy this token now. It is shown only once.</b>
-            <div style="margin: 8px 0"><code style="font-size: 15px; word-break: break-all">@NewToken</code></div>
-            <small>Send it as <code>Authorization: Bearer @(NewToken.Substring(0, 10))...</code></small>
-            <div style="margin-top: 8px"><RadzenButton Text="I have copied it" Size="ButtonSize.Small" Click="@(() => NewToken = null)" /></div>
+        <div class="dx-note" role="status" style="margin-top: 18px">
+            <span>Copy this token now. It won't be shown again.<br /><code class="dx-mono" style="color: inherit; word-break: break-all" id="tk-new">@NewToken</code></span>
+            <button type="button" class="dx-btn" @onclick="CopyToken">@(Copied ? "Copied" : "Copy")</button>
+            <button type="button" class="dx-btn" @onclick="@(() => NewToken = null)">Done</button>
         </div>
     }
 
-    <RadzenCard Style="margin-bottom: 20px">
-        <b>Create a token</b>
-        <div class="row" style="margin-top: 8px">
-            <div class="col-md-4">
-                <RadzenLabel Text="Name" Component="TokenName" />
-                <RadzenTextBox @bind-Value=@Name Name="TokenName" MaxLength="100" Style="width: 100%" Placeholder="The tool or device that will use it" />
-            </div>
-            <div class="col-md-3">
-                <RadzenLabel Text="For" Component="TokenScope" />
-                <RadzenDropDown @bind-Value=@Scope Name="TokenScope" Data=@Scopes TextProperty="Text" ValueProperty="Value" TValue="string" Style="width: 100%" />
-            </div>
-            <div class="col-md-2">
-                <RadzenLabel Text="Valid for (days)" Component="TokenDays" />
-                <RadzenNumeric @bind-Value=@Days Name="TokenDays" TValue="int" Min="1" Max="@McpTokenService.MaxDays" Style="width: 100%" />
-            </div>
-            <div class="col-md-3" style="padding-top: 24px">
-                <RadzenButton Text="Create" Icon="key" Click="@Create" />
-            </div>
-        </div>
-    </RadzenCard>
+    <table class="dx-table" style="margin-top: 18px">
+        <thead><tr><th>Name</th><th>Starts with</th><th>Used for</th><th>Last used</th><th>Expires</th><th><span class="dx-sr">Actions</span></th></tr></thead>
+        <tbody>
+            @if (Tokens.Count == 0)
+            {
+                <tr><td colspan="6" class="dx-muted">You have no tokens.</td></tr>
+            }
+            @foreach (var token in Tokens)
+            {
+                <tr>
+                    <td><strong>@token.Name</strong></td>
+                    <td class="dx-mono">@token.Prefix</td>
+                    <td>@(token.Scope == McpScopes.Admin ? "Administrator tools" : "Customer tools")</td>
+                    <td>@(token.LastUsedUtc.HasValue ? token.LastUsedUtc.Value.ToLocalTime().ToString("d MMM") : "Never")</td>
+                    <td>@(token.RevokedUtc.HasValue ? "Revoked" : token.ExpiresUtc <= DateTime.UtcNow ? "Expired" : token.ExpiresUtc.ToLocalTime().ToString("d MMM yyyy"))</td>
+                    <td style="text-align: right">
+                        @if (!token.RevokedUtc.HasValue && token.ExpiresUtc > DateTime.UtcNow)
+                        {
+                            <button type="button" class="dx-btn dx-btn-danger dx-btn-small" @onclick="@(() => Revoke(token))">Revoke</button>
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
 
-    <RadzenDataGrid Data="@Tokens" TItem="McpTokenInfo" AllowPaging="false">
-        <EmptyTemplate><p style="margin: 10px">You have no tokens.</p></EmptyTemplate>
-        <Columns>
-            <RadzenDataGridColumn TItem="McpTokenInfo" Property="Name" Title="Name" />
-            <RadzenDataGridColumn TItem="McpTokenInfo" Title="Token" Width="150px">
-                <Template Context="token"><code>@token.Prefix...</code></Template>
-            </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="McpTokenInfo" Title="For" Width="140px">
-                <Template Context="token">@(token.Scope == McpScopes.Admin ? "Administrator" : "Customer")</Template>
-            </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="McpTokenInfo" Title="Expires" Width="170px">
-                <Template Context="token">@token.ExpiresUtc.ToLocalTime().ToString("g")</Template>
-            </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="McpTokenInfo" Title="Last used" Width="170px">
-                <Template Context="token">@(token.LastUsedUtc.HasValue ? token.LastUsedUtc.Value.ToLocalTime().ToString("g") : "Never")</Template>
-            </RadzenDataGridColumn>
-            <RadzenDataGridColumn TItem="McpTokenInfo" Title="" Width="170px">
-                <Template Context="token">
-                    @if (token.RevokedUtc.HasValue)
+    <section class="dx-card" style="margin-top: 18px">
+        <h2 class="dx-h2" style="margin-bottom: 14px">Connect an app</h2>
+        <div class="dx-stack">
+            <div class="dx-field">
+                <label for="tk-customer">Customer address</label>
+                <input id="tk-customer" class="dx-input dx-mono" readonly value="@(BaseUrl + "mcp/customer")" />
+                @if (!CustomerOn)
+                {
+                    <span class="dx-help">Switched off on this help desk.</span>
+                }
+            </div>
+            @if (Actor.IsStaff)
+            {
+                <div class="dx-field">
+                    <label for="tk-admin">Administrator address</label>
+                    <input id="tk-admin" class="dx-input dx-mono" readonly value="@(BaseUrl + "mcp/admin")" />
+                    @if (!AdminOn)
                     {
-                        <RadzenBadge BadgeStyle="BadgeStyle.Secondary" Text="Revoked" />
+                        <span class="dx-help">Switched off on this help desk.</span>
                     }
-                    else if (token.ExpiresUtc <= DateTime.UtcNow)
-                    {
-                        <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="Expired" />
-                    }
-                    else
-                    {
-                        <RadzenButton Text="Revoke" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Click="@(() => Revoke(token))" />
-                    }
-                </Template>
-            </RadzenDataGridColumn>
-        </Columns>
-    </RadzenDataGrid>
+                </div>
+            }
+            <p class="dx-small" style="margin: 0">In the app, add an MCP server with this address and send the token as <code>Authorization: Bearer &lt;token&gt;</code>. Apps that can only sign in with OAuth cannot connect.</p>
+        </div>
+    </section>
 }
 
 @code {
@@ -129,7 +141,24 @@ else
     IReadOnlyList<McpTokenInfo> Tokens = new List<McpTokenInfo>();
 
     record Choice(string Text, string Value);
-    List<Choice> Scopes = new() { new("Customer endpoint", McpScopes.Customer) };
+    List<Choice> Scopes = new() { new("Customer tools", McpScopes.Customer) };
+    bool Copied = false;
+
+    [Inject] IJSRuntime JSRuntime { get; set; }
+
+    async Task CopyToken()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", NewToken);
+            Copied = true;
+        }
+        catch (Exception)
+        {
+            // The browser did not allow it: the token is on screen to copy by hand
+            Copied = false;
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -148,7 +177,7 @@ else
 
         if (Actor.IsStaff)
         {
-            Scopes.Add(new("Administrator endpoint", McpScopes.Admin));
+            Scopes.Add(new("Administrator tools", McpScopes.Admin));
         }
 
         Tokens = await _Tokens.ListAsync(Actor);
@@ -166,6 +195,7 @@ else
         }
 
         NewToken = created.Token;
+        Copied = false;
         Name = "";
         Tokens = await _Tokens.ListAsync(Actor);
     }

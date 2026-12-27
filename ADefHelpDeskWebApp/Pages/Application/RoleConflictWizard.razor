@@ -4,120 +4,147 @@
 @inject RoleConflictService _Conflicts
 @inject IActorResolver _ActorResolver
 
-<h3>Check role descriptions</h3>
-
 @if (Actor == null || !Actor.IsSuperUser)
 {
     @if (Loaded)
     {
-        <p>Must be a Super Administrator to see this page.</p>
+        <h1 class="dx-title">Resolve assignment conflicts</h1>
+        <p class="dx-lead">Must be a Super Administrator to see this page.</p>
     }
 }
 else
 {
-    <p>The AI sends a ticket to the role whose description fits best. This wizard looks for descriptions that overlap, contradict each other or leave gaps. <b>Nothing is saved until the last step.</b></p>
+    <h1 class="dx-title" style="margin-bottom: 14px">Resolve assignment conflicts</h1>
+
+    <ol class="dx-steps" aria-label="Steps">
+        @for (int i = 0; i < StepNames.Length; i++)
+        {
+            int index = i;
+            <li class="@(index < Step ? "dx-step-done" : index == Step ? "dx-step-now" : "")" aria-current="@(index == Step ? "step" : null)">
+                <span class="dx-step-no">@(index + 1)</span>@StepNames[index]
+            </li>
+        }
+    </ol>
 
     @if (Error != "")
     {
-        <div class="alert alert-danger" role="alert">@Error</div>
+        <div class="dx-note dx-note-error" role="alert" style="margin-bottom: 18px"><span>@Error</span></div>
     }
 
-    <RadzenSteps @bind-SelectedIndex=@Step ShowStepsButtons="false">
-        <Steps>
-            <RadzenStepsItem Text="Catch-all" Disabled="true">
-                <h4>Step 1: choose the catch-all role</h4>
-                <p>One role receives every ticket that no other role fits. It must have at least one member.</p>
-                <RadzenRadioButtonList @bind-Value=@CatchAllId TValue="int" Orientation="Orientation.Vertical">
-                    <Items>
-                        @foreach (var role in Roles)
-                        {
-                            <RadzenRadioButtonListItem Text="@($"{role.RoleName} ({role.MemberCount} members)")" Value="@role.RoleId" />
-                        }
-                    </Items>
-                </RadzenRadioButtonList>
-                <div style="margin-top: 15px">
-                    <RadzenButton Text="Continue" Click="@SaveCatchAll" Disabled="@(CatchAllId == 0 || Busy)" />
+    <section class="dx-card">
+        @if (Step == 0)
+        {
+            <h2 class="dx-h2">Choose the catch-all role</h2>
+            <p class="dx-muted">One role receives every ticket that no other role fits. It must have at least one member.</p>
+            <div class="dx-stack" style="gap: 6px" role="radiogroup" aria-label="Catch-all role">
+                @foreach (var role in Roles)
+                {
+                    <label class="dx-check">
+                        <input type="radio" name="catchall" checked="@(CatchAllId == role.RoleId)" @onchange="@(() => CatchAllId = role.RoleId)" />
+                        @role.RoleName <span class="dx-small">(@role.MemberCount @(role.MemberCount == 1 ? "member" : "members"))</span>
+                    </label>
+                }
+            </div>
+            <div class="dx-row" style="margin-top: 16px">
+                <button type="button" class="dx-btn dx-btn-primary" disabled="@(CatchAllId == 0 || Busy)" @onclick="SaveCatchAll">Continue</button>
+            </div>
+        }
+        else if (Step == 1)
+        {
+            <h2 class="dx-h2">Compare all descriptions</h2>
+            @if (Busy)
+            {
+                <p class="dx-muted">The AI is comparing @Roles.Count descriptions&hellip;</p>
+                <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+            }
+            else if (Conflicts != null && Conflicts.Count == 0)
+            {
+                <div class="dx-note dx-note-ok" style="margin: 12px 0"><span>No conflicts were found. The descriptions were not changed.</span></div>
+                <div class="dx-row">
+                    <button type="button" class="dx-btn" @onclick="Compare">Check again</button>
+                    <a class="dx-btn" href="userassignmentroles">Back to Roles</a>
                 </div>
-            </RadzenStepsItem>
-            <RadzenStepsItem Text="Compare" Disabled="true">
-                <h4>Step 2: compare all descriptions</h4>
-                @if (Busy)
+            }
+            else
+            {
+                <p class="dx-muted">The AI looks for descriptions that overlap, contradict each other or leave gaps, and suggests a fix for each.</p>
+                <div class="dx-row" style="margin-top: 12px">
+                    <button type="button" class="dx-btn dx-btn-primary" @onclick="Compare">Compare</button>
+                </div>
+            }
+        }
+        else if (Step == 2 && Current != null)
+        {
+            <div class="dx-row" style="margin-bottom: 10px">
+                <span class="dx-pill dx-pill-warn">@Current.Kind</span>
+                <span class="dx-muted">Conflict @(Index + 1) of @Conflicts.Count</span>
+            </div>
+            <h2 class="dx-h2" style="margin-bottom: 10px">@Current.Explanation</h2>
+            <div class="dx-inset" style="margin-bottom: 14px">
+                <strong>Example ticket</strong>
+                <div style="white-space: pre-wrap">"@Current.ExampleTicket"</div>
+            </div>
+            <div class="dx-grid">
+                @foreach (int roleId in Current.ProposedDescriptions.Keys)
                 {
-                    <p>The AI is comparing @Roles.Count descriptions...</p>
-                    <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" />
+                    <div class="dx-field">
+                        <label for="@($"conflict-{roleId}")">@Name(roleId)</label>
+                        <textarea id="@($"conflict-{roleId}")" class="dx-textarea" rows="3" @bind="Edits[roleId]"></textarea>
+                        <span class="dx-help">Now: @Working[roleId]</span>
+                    </div>
                 }
-                else if (Conflicts != null && Conflicts.Count == 0)
-                {
-                    <div class="alert alert-success" role="alert">No conflicts were found. The descriptions were not changed.</div>
-                    <RadzenButton Text="Check again" Icon="refresh" ButtonStyle="ButtonStyle.Light" Click="@Compare" />
-                    <a href="userassignmentroles" style="margin-left: 12px">Back to Roles</a>
-                }
-                else
-                {
-                    <RadzenButton Text="Compare" Icon="compare_arrows" Click="@Compare" />
-                }
-            </RadzenStepsItem>
-            <RadzenStepsItem Text="Resolve" Disabled="true">
-                @if (Current != null)
-                {
-                    <h4>Step 3: conflict @(Index + 1) of @Conflicts.Count <RadzenBadge BadgeStyle="BadgeStyle.Warning" Text="@Current.Kind" /></h4>
-                    <p>@Current.Explanation</p>
-                    <RadzenCard Style="margin-bottom: 15px">
-                        <b>Example ticket</b>
-                        <p style="margin: 6px 0 0 0; white-space: pre-wrap">@Current.ExampleTicket</p>
-                    </RadzenCard>
-                    @foreach (int roleId in Current.ProposedDescriptions.Keys)
+            </div>
+            <div class="dx-row" style="margin-top: 14px">
+                <button type="button" class="dx-btn dx-btn-primary" @onclick="UseSuggestion">Use suggestion</button>
+                <button type="button" class="dx-btn" @onclick="Skip">Skip</button>
+            </div>
+        }
+        else if (Step == 3)
+        {
+            <h2 class="dx-h2" style="margin-bottom: 10px">Review and save</h2>
+            @if (!Changed.Any() && !Saved)
+            {
+                <p class="dx-muted">You skipped every suggestion. Nothing will be changed.</p>
+            }
+            <table class="dx-table">
+                <thead><tr><th style="width: 18%">Role</th><th style="width: 41%">Before</th><th style="width: 41%">After</th></tr></thead>
+                <tbody>
+                    @foreach (var role in Roles)
                     {
-                        <div style="margin-bottom: 15px">
-                            <b>@Name(roleId)</b>
-                            <p style="margin: 4px 0"><small>Now: @Working[roleId]</small></p>
-                            <RadzenTextArea @bind-Value=@Edits[roleId] Rows="3" Style="width: 100%" />
-                        </div>
+                        bool changed = Working[role.RoleId] != role.TicketDescription;
+                        <tr>
+                            <td><strong>@role.RoleName</strong> @if (role.IsCatchAll) { <span class="dx-pill dx-pill-ai">Catch-all</span> }</td>
+                            <td style="white-space: pre-wrap">@role.TicketDescription</td>
+                            <td style="white-space: pre-wrap; @(changed ? "background: var(--dx-green-soft)" : "color: var(--dx-muted)")">@(changed ? Working[role.RoleId] : "No change")</td>
+                        </tr>
                     }
-                    <RadzenButton Text="Use this" Icon="done" ButtonStyle="ButtonStyle.Success" Click="@UseSuggestion" />
-                    <RadzenButton Text="Skip" ButtonStyle="ButtonStyle.Light" Click="@Skip" Style="margin-left: 8px" />
-                    <p style="margin-top: 8px"><small>You can edit the suggested text before you use it.</small></p>
-                }
-            </RadzenStepsItem>
-            <RadzenStepsItem Text="Review" Disabled="true">
-                <h4>Step 4: before and after</h4>
-                @if (!Changed.Any())
-                {
-                    <p>You skipped every suggestion. Nothing will be changed.</p>
-                }
-                <table class="table">
-                    <thead><tr><th style="width: 16%">Role</th><th style="width: 42%">Before</th><th style="width: 42%">After</th></tr></thead>
-                    <tbody>
-                        @foreach (var role in Roles)
-                        {
-                            bool changed = Working[role.RoleId] != role.TicketDescription;
-                            <tr style="@(changed ? "background: #fff8e1" : "")">
-                                <td>@role.RoleName @if (role.IsCatchAll) { <RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Catch-all" /> }</td>
-                                <td style="white-space: pre-wrap">@role.TicketDescription</td>
-                                <td style="white-space: pre-wrap">@(changed ? Working[role.RoleId] : "(no change)")</td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-                @if (Saved)
-                {
-                    <div class="alert alert-success" role="alert">The descriptions were saved.</div>
-                    <RadzenButton Text="Check again" Icon="refresh" Click="@Restart" />
-                    <a href="userassignmentroles" style="margin-left: 12px">Back to Roles</a>
-                }
-                else
-                {
-                    <RadzenButton Text="Save all" Icon="save" ButtonStyle="ButtonStyle.Success" Click="@SaveAll" Disabled="@(Busy || !Changed.Any())" />
-                    <RadzenButton Text="Cancel" ButtonStyle="ButtonStyle.Light" Click="@Restart" Style="margin-left: 8px" />
-                }
-            </RadzenStepsItem>
-        </Steps>
-    </RadzenSteps>
+                </tbody>
+            </table>
+            @if (Saved)
+            {
+                <div class="dx-note dx-note-ok" style="margin: 14px 0"><span>The descriptions were saved.</span></div>
+                <div class="dx-row">
+                    <button type="button" class="dx-btn dx-btn-primary" @onclick="Restart">Check again</button>
+                    <a class="dx-btn" href="userassignmentroles">Back to Roles</a>
+                </div>
+            }
+            else
+            {
+                <div class="dx-row" style="margin-top: 14px">
+                    <button type="button" class="dx-btn dx-btn-primary" disabled="@(Busy || !Changed.Any())" @onclick="SaveAll">Save all</button>
+                    <button type="button" class="dx-btn" @onclick="Restart">Cancel</button>
+                </div>
+            }
+        }
+        <p class="dx-small" style="margin: 14px 0 0">Nothing is saved until the last step.</p>
+    </section>
 }
 
 @code {
     [CascadingParameter]
     private Task<AuthenticationState> authenticationStateTask { get; set; }
+
+    static readonly string[] StepNames = { "Catch-all role", "Compare descriptions", "Fix conflicts", "Review and save" };
 
     HelpDeskActor Actor;
     bool Loaded = false;

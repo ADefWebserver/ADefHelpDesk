@@ -93,6 +93,24 @@ namespace ADefHelpDeskWebApp
             .AddRoleManager<RoleManager<IdentityRole>>() // Add RoleManager
             .AddDefaultTokenProviders();
 
+            // A sign-in cookie from another database (or from before the tables exist) is not a reason
+            // to fail the request: the visitor is simply not signed in.
+            builder.Services.ConfigureApplicationCookie(options =>
+            {
+                var validate = options.Events.OnValidatePrincipal;
+                options.Events.OnValidatePrincipal = async context =>
+                {
+                    try
+                    {
+                        await validate(context);
+                    }
+                    catch (Microsoft.Data.SqlClient.SqlException)
+                    {
+                        context.RejectPrincipal();
+                    }
+                };
+            });
+
             builder.Services.AddAuthentication()
             .AddJwtBearer(options =>
             {
@@ -265,6 +283,12 @@ namespace ADefHelpDeskWebApp
 
             // MCP: personal access tokens, two endpoints, rate limit
             ADefHelpDeskWebApp.NextGen.Mcp.McpSetup.AddHelpDeskMcp(builder.Services);
+
+            // Local test accounts: Development environment only, and only while DevTestAccounts:Enabled is true
+            if (ADefHelpDeskWebApp.Classes.DevTestAccounts.IsOn(builder.Configuration, builder.Environment))
+            {
+                builder.Services.AddHostedService<ADefHelpDeskWebApp.Classes.DevTestAccounts>();
+            }
 
             // Radzen Services
             builder.Services.AddScoped<DialogService>();

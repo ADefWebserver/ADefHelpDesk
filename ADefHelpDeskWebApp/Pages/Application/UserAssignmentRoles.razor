@@ -1,257 +1,202 @@
-﻿@page "/userassignmentroles"
-@inherits OwningComponentBase
-@using Radzen
-@using Radzen.Blazor
-@using ADefHelpDeskWebApp.Models
+@page "/userassignmentroles"
 @using ADefHelpDeskWebApp.Classes
-@using AdefHelpDeskBase.Models
-@using AdefHelpDeskBase.Models.DataContext
-@using ADefHelpDeskWebApp.Controllers
 @using ADefHelpDeskWebApp.Controllers.InternalApi
-@using System
-@using System.Collections.Generic
-@using System.Linq
-@using Microsoft.EntityFrameworkCore
-@using System.Linq.Dynamic.Core
-@inject IConfiguration _configuration
+@using ADefHelpDeskWebApp.NextGen
 @inject RoleController _RoleController
-@inject NavigationManager NavigationManager
+@inject AiRoleService _AiRoleService
+@inject IActorResolver _ActorResolver
 @inject DialogService DialogService
-@inject ADefHelpDeskWebApp.NextGen.AiRoleService _AiRoleService
-@inject ADefHelpDeskWebApp.NextGen.IActorResolver _ActorResolver
-<h3>Roles</h3>
-@if (@IsSuperAdmin)
+
+@if (Actor == null || !Actor.IsSuperUser)
 {
-	@if (@Message != "")
-	{
-		<h4 style="color:red">@Message</h4>
-	}
-	<RadzenButton ButtonStyle="ButtonStyle.Primary" Click=@(() => AddRole()) Text="Add" Style="margin-bottom: 10px" /> 
-	<br />
-	<RadzenDataGrid Data="@colRoles" Count="@count" LoadData="@LoadData" TItem="RoleDTO"
-				AllowVirtualization="false" Style="height:400px"
-				AllowFiltering="true" FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive"
-				LogicalFilterOperator="LogicalFilterOperator.Or"
-				AllowSorting="true">
-		<Columns>
-			<RadzenDataGridColumn Width="80px" TItem="RoleDTO" Property="iD" Title="Edit" Sortable=false Filterable=false>
-				<Template Context="data">
-					<RadzenButton ButtonStyle="ButtonStyle.Secondary" Icon="edit" Click=@(() => EditRole(data)) />
-				</Template>
-			</RadzenDataGridColumn>
-			<RadzenDataGridColumn TItem="RoleDTO" Property="roleName" Title="Role" />
-			<RadzenDataGridColumn TItem="RoleDTO" Title="Tickets it handles" Sortable=false Filterable=false>
-				<Template Context="data">
-					@{ var info = InfoFor(data.iD); }
-					@if (info.IsCatchAll)
-					{
-						<RadzenBadge BadgeStyle="BadgeStyle.Info" Text="Catch-all" Style="margin-right: 6px" />
-					}
-					<span style="white-space: normal">@Shorten(info.TicketDescription)</span>
-				</Template>
-			</RadzenDataGridColumn>
-			<RadzenDataGridColumn Width="110px" TItem="RoleDTO" Title="Members" Sortable=false Filterable=false>
-				<Template Context="data">@InfoFor(data.iD).MemberCount</Template>
-			</RadzenDataGridColumn>
-		</Columns>
-	</RadzenDataGrid>
+    @if (Loaded)
+    {
+        <h1 class="dx-title">Roles</h1>
+        <p class="dx-lead">Must be a Super Administrator to see this page.</p>
+    }
 }
+else
+{
+    <div class="dx-page-head">
+        <div>
+            <h1 class="dx-title">Roles</h1>
+            <p class="dx-lead">The AI reads these descriptions to decide which team gets a ticket.</p>
+        </div>
+        <div class="dx-row">
+            <a class="dx-btn dx-btn-blue" href="roleconflicts">Check for conflicts</a>
+            <button type="button" class="dx-btn dx-btn-primary" @onclick="AddRole">+ Add</button>
+        </div>
+    </div>
+
+    @if (Message != "")
+    {
+        <div class="dx-note @(MessageOk ? "dx-note-ok" : "dx-note-error")" role="status" style="margin-bottom: 18px"><span>@Message</span></div>
+    }
+
+    @if (Cards.Count == 0)
+    {
+        <section class="dx-card"><p class="dx-muted" style="margin: 0">There are no roles yet. Add one for each team that handles tickets.</p></section>
+    }
+
+    @foreach (var card in Cards)
+    {
+        <section class="dx-card" @key="card.Key" aria-label="@(card.RoleId == 0 ? "New role" : card.Name)">
+            <div class="dx-card-head">
+                <div class="dx-row" style="flex: 1 1 280px">
+                    <label class="dx-sr" for="@($"role-name-{card.Key}")">Role name</label>
+                    <input id="@($"role-name-{card.Key}")" class="dx-input" style="max-width: 340px; font-family: var(--dx-display); font-weight: 700; font-size: 18px" maxlength="50" @bind="card.Name" placeholder="Role name" />
+                    @if (card.IsCatchAll)
+                    {
+                        <span class="dx-pill dx-pill-ai">Catch-all</span>
+                    }
+                </div>
+                <span class="dx-small">@(card.RoleId == 0 ? "New" : $"{card.Members} {(card.Members == 1 ? "member" : "members")}")</span>
+            </div>
+            <div class="dx-field">
+                <label for="@($"role-desc-{card.Key}")">Which tickets go here</label>
+                <textarea id="@($"role-desc-{card.Key}")" class="dx-textarea" rows="2" @bind="card.Description" placeholder="In plain language. Example: Invoices, payments and purchase requests."></textarea>
+            </div>
+            <div class="dx-row" style="margin-top: 10px; gap: 6px 24px">
+                <label class="dx-check"><input type="checkbox" @bind="card.Suggest" /> Suggest replies on comments</label>
+                <label class="dx-check"><input type="checkbox" @bind="card.CanApprove" /> Can approve knowledgebase changes</label>
+                <label class="dx-check"><input type="checkbox" @bind="card.IsCatchAll" /> Catch-all: gets tickets no other role fits</label>
+            </div>
+            <div class="dx-row" style="margin-top: 12px">
+                <button type="button" class="dx-btn dx-btn-small dx-btn-primary" disabled="@Busy" @onclick="@(() => Save(card))">Save</button>
+                @if (card.RoleId > 0)
+                {
+                    <button type="button" class="dx-btn dx-btn-small dx-btn-danger" disabled="@Busy" @onclick="@(() => Delete(card))">Delete</button>
+                }
+                else
+                {
+                    <button type="button" class="dx-btn dx-btn-small" @onclick="@(() => Cards.Remove(card))">Cancel</button>
+                }
+            </div>
+        </section>
+    }
+}
+
 @code {
-	[CascadingParameter]
-	private Task<AuthenticationState> authenticationStateTask { get; set; }
+    [CascadingParameter]
+    private Task<AuthenticationState> authenticationStateTask { get; set; }
 
-	string strDefaultConnection;
-	System.Security.Claims.ClaimsPrincipal CurrentUser;
+    class RoleCard
+    {
+        public string Key { get; set; } = Guid.NewGuid().ToString("N");
+        public int RoleId { get; set; }
+        public string Name { get; set; } = "";
+        public string Description { get; set; } = "";
+        public bool IsCatchAll { get; set; }
+        public bool Suggest { get; set; }
+        public bool CanApprove { get; set; }
+        public int Members { get; set; }
+        public byte[] RowVer { get; set; }
+    }
 
-	int count;
-	IEnumerable<RoleDTO> colRoles = new List<RoleDTO>();
+    HelpDeskActor Actor;
+    bool Loaded = false;
+    bool Busy = false;
+    string Message = "";
+    bool MessageOk = true;
+    List<RoleCard> Cards = new();
 
-	public bool IsSuperAdmin = false;
-	public bool showWaitGraphic = false;
-	public string Message = "";
+    protected override async Task OnInitializedAsync()
+    {
+        Actor = await _ActorResolver.FromPrincipalAsync((await authenticationStateTask).User);
+        Loaded = true;
 
-	protected override async Task OnInitializedAsync()
-	{
-		// Get database conection string
-		strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
+        if (Actor != null && Actor.IsSuperUser)
+        {
+            await LoadAsync();
+        }
+    }
 
-		// Get the current user
-		CurrentUser = (await authenticationStateTask).User;
-		DTOUser objDTOUser = UtilitySecurity.UserFromUserName(CurrentUser.Identity.Name, strDefaultConnection);
-		IsSuperAdmin = objDTOUser.isSuperUser;
+    async Task LoadAsync()
+    {
+        Cards = (await _AiRoleService.GetAllAsync()).Select(x => new RoleCard
+        {
+            Key = x.RoleId.ToString(), RoleId = x.RoleId, Name = x.RoleName, Description = x.TicketDescription, IsCatchAll = x.IsCatchAll,
+            Suggest = x.SuggestOnComments, CanApprove = x.CanApproveKb, Members = x.MemberCount, RowVer = x.RowVer,
+        }).ToList();
+    }
 
-		_RoleController = (RoleController)ScopedServices.GetService(typeof(RoleController));
+    void AddRole()
+    {
+        Message = "";
+        Cards.Insert(0, new RoleCard());
+    }
 
-		RefreshGrid();
-	}
+    async Task Save(RoleCard card)
+    {
+        Message = "";
+        MessageOk = false;
 
-	List<ADefHelpDeskWebApp.NextGen.AiRoleInfo> colAiRoles = new List<ADefHelpDeskWebApp.NextGen.AiRoleInfo>();
+        if (string.IsNullOrWhiteSpace(card.Name))
+        {
+            Message = "Enter a name for the role.";
+            return;
+        }
 
-	ADefHelpDeskWebApp.NextGen.AiRoleInfo InfoFor(int roleId) =>
-		colAiRoles.FirstOrDefault(x => x.RoleId == roleId)
-		?? new ADefHelpDeskWebApp.NextGen.AiRoleInfo(roleId, "", "", false, false, false, 0, null);
+        Busy = true;
+        string userName = Actor.UserName;
+        int roleId = card.RoleId;
 
-	string Shorten(string text) => (text ?? "").Length <= 120 ? text : text.Substring(0, 120) + "...";
+        // The name is saved by the existing role code, which checks for a Super Administrator on the server
+        if (roleId > 0)
+        {
+            var updated = await Task.Run(() => _RoleController.Put(roleId, new RoleDTO { iD = roleId, roleName = card.Name.Trim(), portalID = -1 }, userName));
+            if (!updated.Success)
+            {
+                Message = updated.StatusMessage;
+                Busy = false;
+                return;
+            }
+        }
+        else
+        {
+            var created = await Task.Run(() => _RoleController.Post(new RoleDTO { roleName = card.Name.Trim(), portalID = -1 }, userName));
+            if (created == null)
+            {
+                Message = "Must be a Super Administrator to change roles.";
+                Busy = false;
+                return;
+            }
+            roleId = created.iD;
+        }
 
-	void RefreshGrid()
-	{
-		// Descriptions, catch-all and permissions live in a side table
-		try
-		{
-			colAiRoles = Task.Run(() => _AiRoleService.GetAllAsync()).GetAwaiter().GetResult().ToList();
-		}
-		catch
-		{
-			colAiRoles = new List<ADefHelpDeskWebApp.NextGen.AiRoleInfo>();
-		}
+        // Description, catch-all and permissions: also checked on the server (one catch-all only)
+        var saved = await _AiRoleService.SaveAsync(Actor, roleId, card.Description, card.IsCatchAll, card.Suggest, card.CanApprove, card.RowVer);
+        await LoadAsync();
+        Busy = false;
 
-		var filter = new LoadDataArgs();
-		filter.Skip = 0;
-		filter.Top = 100;
-		filter.Filter = "";
-		filter.OrderBy = "";
+        Message = saved.Ok ? $"{card.Name.Trim()} was saved." : saved.Message;
+        MessageOk = saved.Ok;
+    }
 
-		LoadData(filter);
-	}
+    async Task Delete(RoleCard card)
+    {
+        bool? confirmed = await DialogService.Confirm($"Delete the role \"{card.Name}\"?", "Delete role",
+            new ConfirmOptions { OkButtonText = "Delete", CancelButtonText = "Cancel" });
 
-	void LoadData(LoadDataArgs args)
-	{
-		var query = _RoleController.GetRoles().AsQueryable();
+        if (confirmed != true)
+        {
+            return;
+        }
 
-		if (!string.IsNullOrEmpty(args.Filter))
-		{
-			query = query.Where(args.Filter);
-		}
+        Busy = true;
+        string userName = Actor.UserName;
+        var result = await Task.Run(() => _RoleController.Delete(card.RoleId, userName));
+        Busy = false;
 
-		if (!string.IsNullOrEmpty(args.OrderBy))
-		{
-			query = query.OrderBy(args.OrderBy);
-		}
+        if (!result.Success)
+        {
+            Message = (result.StatusMessage ?? "").Contains("FK_UserRoles_ADefHelpDesk_Roles") ? "This role cannot be deleted while it has members." : result.StatusMessage;
+            MessageOk = false;
+            return;
+        }
 
-		colRoles = query.Skip(args.Skip.Value).Take(args.Top.Value).ToList();
-
-		count = _RoleController.GetRoles().Count();
-	}
-
-	async Task AddRole()
-	{
-		var NewRoleDTO = new RoleDTO();
-		NewRoleDTO.iD = 0;
-		NewRoleDTO.portalID = -1;
-		NewRoleDTO.roleName = "";
-
-		await EditRole(NewRoleDTO);
-	}
-
-	async Task EditRole(RoleDTO Role)
-	{
-		Message = "";
-		var info = InfoFor(Role.iD);
-		string description = info.TicketDescription;
-		bool isCatchAll = info.IsCatchAll;
-		bool suggestOnComments = info.SuggestOnComments;
-		bool canApproveKb = info.CanApproveKb;
-
-		var result = await DialogService.OpenAsync("Edit Role", ds =>
-		@<div>
-			<RadzenLabel Text="Name" Component="Role" />
-			<p Style="margin-bottom: 1rem"><RadzenTextBox Name="Role" @bind-Value=Role.roleName MaxLength="50" Style="width: 100%" /></p>
-			<RadzenLabel Text="Which tickets does this role handle?" Component="RoleDescription" />
-			<p Style="margin-bottom: 0.25rem">
-				<RadzenTextArea Name="RoleDescription" @bind-Value=description Rows="5" Style="width: 100%"
-					Placeholder="In plain language. Example: Billing questions, invoices, refunds and payment problems." />
-			</p>
-			<p><small>The AI reads this to decide where a ticket goes when it cannot solve it.</small></p>
-			<p>
-				<RadzenCheckBox @bind-Value=isCatchAll Name="RoleCatchAll" TValue="bool" />
-				<RadzenLabel Text="Catch-all: gets every ticket no other role fits (one role only)" Component="RoleCatchAll" Style="margin-left: 8px" />
-			</p>
-			<p>
-				<RadzenCheckBox @bind-Value=suggestOnComments Name="RoleSuggest" TValue="bool" />
-				<RadzenLabel Text="Suggest a reply when a customer comments on this role's tickets" Component="RoleSuggest" Style="margin-left: 8px" />
-			</p>
-			<p>
-				<RadzenCheckBox @bind-Value=canApproveKb Name="RoleApproveKb" TValue="bool" />
-				<RadzenLabel Text="Members can edit and approve knowledgebase pages" Component="RoleApproveKb" Style="margin-left: 8px" />
-			</p>
-			<div class="row">
-				<div class="col-md-12">
-					<RadzenButton Text="Save" Click="() => ds.Close(true)" ButtonStyle="ButtonStyle.Success" Style="margin-bottom: 10px; width: 150px" />
-					@if (Role.iD > 0) // can only delete existing nodes
-					{
-					  <RadzenButton Text="Delete" Click="() => ds.Close(false)" ButtonStyle="ButtonStyle.Danger" Style="margin-bottom: 10px; width: 150px" />
-					}
-					</div>
-				</div>
-			</div>, new DialogOptions() { Width = "640px" });
-
-		string strCurrentUserName = CurrentUser.Identity.Name;
-
-		switch (result)
-		{
-			case true:
-				// Save
-				if (string.IsNullOrWhiteSpace(Role.roleName))
-				{
-					Message = "Enter a name for the role.";
-					break;
-				}
-
-				int roleId = Role.iD;
-
-				if (Role.iD > 0) // Existing Record
-				{
-					var UpdateResult = _RoleController.Put(Role.iD, Role, strCurrentUserName);
-					if(!UpdateResult.Success)
-					{
-						Message = UpdateResult.StatusMessage;
-						break;
-					}
-				}
-				else // New Record
-				{
-					var InsertResult = _RoleController.Post(Role, strCurrentUserName);
-					if (InsertResult == null)
-					{
-						Message = "Must be a Super Administrator to change roles.";
-						break;
-					}
-					roleId = InsertResult.iD;
-				}
-
-				// Description, catch-all and permissions (checked on the server: superuser only, one catch-all)
-				var actor = await _ActorResolver.FromPrincipalAsync(CurrentUser);
-				if (actor != null && roleId > 0)
-				{
-					var saved = await _AiRoleService.SaveAsync(actor, roleId, description, isCatchAll, suggestOnComments, canApproveKb, info.RowVer);
-					if (!saved.Ok)
-					{
-						Message = saved.Message;
-					}
-				}
-
-				RefreshGrid();
-				break;
-			case false:
-				// Delete
-				var DeleteResult = _RoleController.Delete(Role.iD, strCurrentUserName);
-				if(!DeleteResult.Success)
-				{
-					Message = DeleteResult.StatusMessage;
-
-					if(Message.Contains("FK_UserRoles_ADefHelpDesk_Roles"))
-					{
-						Message = "Cannot Delete Role, it is in use";
-					}
-				}
-				else
-				{
-					RefreshGrid();
-				}
-				break;
-			default:
-				break;
-		};
-
-	}
+        Message = "The role was deleted.";
+        MessageOk = true;
+        await LoadAsync();
+    }
 }

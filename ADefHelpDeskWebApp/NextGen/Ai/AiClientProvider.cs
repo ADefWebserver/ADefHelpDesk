@@ -100,13 +100,29 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
                         .AsIChatClient(options.Model, defaultMaxOutputTokens: 16000);
 
                 case AiOptions.OpenAI:
-                    return new OpenAI.Chat.ChatClient(options.Model, new ApiKeyCredential(options.ApiKey),
-                        new OpenAI.OpenAIClientOptions
+                    var openAiOptions = new OpenAI.OpenAIClientOptions
+                    {
+                        Transport = new HttpClientPipelineTransport(SharedHttp),
+                        RetryPolicy = new ClientRetryPolicy(1),
+                        NetworkTimeout = TimeSpan.FromMinutes(3),
+                    };
+
+                    // Optional: another service that speaks the OpenAI API
+                    if (!string.IsNullOrWhiteSpace(options.Endpoint))
+                    {
+                        if (!Uri.TryCreate(options.Endpoint, UriKind.Absolute, out var compatible)
+                            || !(compatible.Scheme == Uri.UriSchemeHttps || (compatible.Scheme == Uri.UriSchemeHttp && compatible.IsLoopback)))
                         {
-                            Transport = new HttpClientPipelineTransport(SharedHttp),
-                            RetryPolicy = new ClientRetryPolicy(1),
-                            NetworkTimeout = TimeSpan.FromMinutes(3),
-                        }).AsIChatClient();
+                            throw new InvalidOperationException("The endpoint must be an https address (http is allowed for localhost only).");
+                        }
+
+                        openAiOptions.Endpoint = compatible;
+
+                        // Some compatible services add their own data to tool calls and need it sent back
+                        openAiOptions.AddPolicy(new ToolCallExtrasPolicy(), PipelinePosition.PerCall);
+                    }
+
+                    return new OpenAI.Chat.ChatClient(options.Model, new ApiKeyCredential(options.ApiKey), openAiOptions).AsIChatClient();
 
                 case AiOptions.AzureOpenAI:
                     if (!Uri.TryCreate(options.Endpoint, UriKind.Absolute, out var endpoint) || endpoint.Scheme != Uri.UriSchemeHttps)

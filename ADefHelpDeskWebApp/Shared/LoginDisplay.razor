@@ -11,16 +11,15 @@
 @inject NavigationManager NavigationManager
 <AuthorizeView>
     <Authorized>
-        <a href="profilecontrol">Hello, @context.User.Identity.Name!</a>&nbsp;&nbsp;&nbsp;
+        <a class="dx-hello" href="profilecontrol">Hello, @DisplayName(context.User.Identity.Name)</a>
         <form method="post" action="Identity/Account/LogOut">
             <input type="hidden" name="ReturnUrl" value="Index" />
-            <button type="submit" class="btn btn-secondary">Log out</button>
+            <button type="submit" class="dx-btn">Log out</button>
         </form>
     </Authorized>
     <NotAuthorized>
-        <button hidden="@(!AllowRegistration)" class="btn btn-primary" @onclick="Register">Register</button>
-        &nbsp;
-        <a class="btn btn-success" href="Identity/Account/Login">Log in</a>
+        <button hidden="@(!AllowRegistration)" class="dx-btn" @onclick="Register">Register</button>
+        <a class="dx-btn dx-btn-primary" href="Identity/Account/Login">Log in</a>
     </NotAuthorized>
 </AuthorizeView>
 @code {
@@ -28,6 +27,29 @@
     private Task<AuthenticationState> authenticationStateTask { get; set; }
 
     bool AllowRegistration = false;
+    string strCachedUser = null;
+    string strCachedName = null;
+
+    // The person's name when the help desk knows it, otherwise the user name
+    string DisplayName(string userName)
+    {
+        if (userName != strCachedUser)
+        {
+            strCachedUser = userName;
+            try
+            {
+                var objUser = UtilitySecurity.UserFromUserName(userName, _configuration["ConnectionStrings:DefaultConnection"]);
+                string strName = $"{objUser?.firstName} {objUser?.lastName}".Trim();
+                strCachedName = strName.Length > 0 ? strName : userName;
+            }
+            catch
+            {
+                strCachedName = userName;
+            }
+        }
+
+        return strCachedName;
+    }
     private string currentUrl;
 
     protected override void OnInitialized()

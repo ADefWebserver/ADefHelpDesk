@@ -1,4 +1,4 @@
-using ADefHelpDeskWebApp.Controllers.InternalApi;
+﻿using ADefHelpDeskWebApp.Controllers.InternalApi;
 using ADefHelpDeskWebApp.Controllers;
 using ADefHelpDeskWebApp.Models;
 using ADefHelpDeskWebApp.NextGen;
@@ -126,7 +126,7 @@ public class PageTests(SqlServerFixture sql)
         Assert.Contains("Reset sync", conversation);
         Assert.Contains("That solved it", conversation);
         Assert.Contains("Send to the team", conversation);
-        Assert.Contains("9 replies left", conversation);
+        Assert.Contains("9 of 10 replies left", conversation);
 
         // Another customer cannot open it
         var other = TestData.AddUser(site.H.Db, "other@example.test");
@@ -144,8 +144,8 @@ public class PageTests(SqlServerFixture sql)
         Assert.Contains("Only staff", await site.PageAsync(customer, "/knowledgebase"));
         Assert.Contains("Must be a Super Administrator", await site.PageAsync(customer, "/nextgensettings"));
         Assert.Contains("Must be a Super Administrator", await site.PageAsync(customer, "/roleconflicts"));
-        Assert.Contains("Access tokens", await site.PageAsync(customer, "/mcptokens"));
-        Assert.DoesNotContain("Administrator endpoint", await site.PageAsync(customer, "/mcptokens"));
+        Assert.Contains("MCP Tokens", await site.PageAsync(customer, "/mcptokens"));
+        Assert.DoesNotContain("Administrator tools", await site.PageAsync(customer, "/mcptokens"));
 
         // The privacy statement gains the AI text while the mode is on
         var settings = site.Factory.Services.CreateScope().ServiceProvider.GetRequiredService<ApplicationSettingsController>();
@@ -187,13 +187,13 @@ public class PageTests(SqlServerFixture sql)
         string settings = await site.PageAsync(admin, "/nextgensettings");
         Assert.Contains("Next Generation App mode", settings);
         Assert.Contains("Before it can be turned on", settings);
-        Assert.Contains("A key is saved. Leave empty to keep it.", settings);
+        Assert.Contains("A key is set. Type to replace it.", settings);
         Assert.DoesNotContain("test-key", settings);   // the AI key never reaches the browser
 
         Assert.Contains("Catch-all", await site.PageAsync(admin, "/userassignmentroles"));
-        Assert.Contains("compare all descriptions", await site.PageAsync(admin, "/roleconflicts"));
+        Assert.Contains("Compare descriptions", await site.PageAsync(admin, "/roleconflicts"));
         Assert.Contains("System Logs", await site.PageAsync(admin, "/systemlogs"));
-        Assert.Contains("Administrator endpoint", await site.PageAsync(admin, "/mcptokens"));
+        Assert.Contains("Administrator tools", await site.PageAsync(admin, "/mcptokens"));
 
         // Staff pages
         string kb = await site.PageAsync(staff, "/knowledgebase?page=Sync/Reset-sync");
