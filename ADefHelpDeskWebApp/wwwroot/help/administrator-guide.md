@@ -255,7 +255,7 @@ Other settings on this page:
 
 ## MCP and the API
 
-**MCP** lets AI apps use the help desk. Turn on **Customer MCP** or **Administrator MCP** under **Next Generation App**. Each person then creates a token under **MCP Tokens**.
+**MCP** lets AI apps use the help desk. Turn on **Customer MCP** or **Administrator MCP** under **Next Generation App**. Each person then creates a token under **MCP Tokens** and selects **Copy instructions** next to it to get the text to paste into their AI app.
 
 ![The MCP Tokens page for a Super Administrator](https://adefhelpdesk.com/uploads/help6/admin-tokens.png)
 

@@ -120,6 +120,23 @@ public class McpTests(SqlServerFixture sql)
         await site.Factory.Services.GetRequiredService<NextGenSettings>().SetAsync(setting, on.ToString());
     }
 
+    [Theory]
+    [InlineData(McpScopes.Customer, "https://help.example.com/mcp/customer")]
+    [InlineData(McpScopes.Admin, "https://help.example.com/mcp/admin")]
+    [InlineData(McpScopes.AdminManage, "https://help.example.com/mcp/admin")]
+    public void Copied_instructions_have_the_right_address_and_token(string scope, string address)
+    {
+        string known = McpInstructions.Build("https://help.example.com/", scope, "adhd_secret");
+        Assert.Contains("Address: " + address + "\n", known);
+        Assert.Contains("Header: Authorization: Bearer adhd_secret\n", known);
+        Assert.Contains(address + " --header \"Authorization: Bearer adhd_secret\"", known);
+        Assert.DoesNotContain(McpInstructions.TokenPlaceholder, known);
+        Assert.Equal(scope == McpScopes.AdminManage, known.Contains("manage users"));
+
+        // A token made earlier is not known any more: only its hash is stored
+        Assert.Contains("Authorization: Bearer " + McpInstructions.TokenPlaceholder, McpInstructions.Build("https://help.example.com/", scope, null));
+    }
+
     [Fact]
     public async Task Each_switch_works_alone()
     {

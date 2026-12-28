@@ -163,7 +163,9 @@ If your help desk allows it, you see **MCP Tokens** in the menu. A token lets an
 
 1. Enter a name for the token, such as the device you use it on, and choose when it expires.
 2. Select **Create token**, then copy it. It is shown only once.
-3. In your AI app, add an MCP server with the **Customer address** from this page, and send the token as `Authorization: Bearer <token>`.
+3. Before you select **Done**, select **Copy instructions** next to the token and paste the text into your AI app. It has the address, your token and what to do with them. If you copy the instructions later, put your token in them yourself.
+
+If your AI app has a settings page for MCP instead, add an MCP server with the **Customer address** from this page, and send the token as `Authorization: Bearer <token>`.
 
 ![The MCP Tokens page after creating a token](https://adefhelpdesk.com/uploads/help6/customer-tokens.png)
 

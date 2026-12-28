@@ -34,7 +34,7 @@ The AI key can be kept out of the database by setting `Ai:ApiKey` in host config
 
 ## MCP
 
-Customers and staff can use the help desk from AI tools that support MCP, with a personal access token (**Access Tokens** in the menu). Each endpoint has its own switch: `/mcp/customer` and `/mcp/admin`. Tools that can only sign in with OAuth cannot connect.
+Customers and staff can use the help desk from AI tools that support MCP, with a personal access token (**MCP Tokens** in the menu, where **Copy instructions** gives the text to paste into the AI tool). Each endpoint has its own switch: `/mcp/customer` and `/mcp/admin`. Tools that can only sign in with OAuth cannot connect.
 
 There are three kinds of token: customer tools, administrator tools (tickets and the knowledgebase) and, for Super Administrators only, administrator and management tools (also users, roles, settings, API accounts and system files). Use the second kind for an AI app that reads tickets, because ticket text is written by customers and could try to give the app instructions.
 

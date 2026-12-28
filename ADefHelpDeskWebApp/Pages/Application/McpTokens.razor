@@ -69,9 +69,9 @@ else
     @if (NewToken != null)
     {
         <div class="dx-note" role="status" style="margin-top: 18px">
-            <span>Copy this token now. It won't be shown again.<br /><code class="dx-mono" style="color: inherit; word-break: break-all" id="tk-new">@NewToken</code></span>
+            <span>Copy this token now. It won't be shown again. Until you select Done, <strong>Copy instructions</strong> below includes it.<br /><code class="dx-mono" style="color: inherit; word-break: break-all" id="tk-new">@NewToken</code></span>
             <button type="button" class="dx-btn" @onclick="CopyToken">@(Copied ? "Copied" : "Copy")</button>
-            <button type="button" class="dx-btn" @onclick="@(() => NewToken = null)">Done</button>
+            <button type="button" class="dx-btn" @onclick="ForgetNewToken">Done</button>
         </div>
     }
 
@@ -93,6 +93,7 @@ else
                     <td style="text-align: right">
                         @if (!token.RevokedUtc.HasValue && token.ExpiresUtc > DateTime.UtcNow)
                         {
+                            <button type="button" class="dx-btn dx-btn-small" aria-label="@($"Copy instructions for {token.Name}")" @onclick="@(() => CopyInstructions(token))">@(InstructionsFor == token.TokenId && InstructionsCopied ? "Copied" : "Copy instructions")</button>
                             <button type="button" class="dx-btn dx-btn-danger dx-btn-small" @onclick="@(() => Revoke(token))">Revoke</button>
                         }
                     </td>
@@ -100,6 +101,27 @@ else
             }
         </tbody>
     </table>
+
+    @if (InstructionsFor != null)
+    {
+        <div class="dx-note dx-note-info" role="status" style="margin-top: 18px">
+            <span>
+                @(InstructionsCopied ? "Instructions copied. Paste them into your AI app." : "Your browser did not allow copying. Copy the instructions below and paste them into your AI app.")
+                @if (!InstructionsHaveToken)
+                {
+                    <text> Replace <code>@McpInstructions.TokenPlaceholder</code> with your token, in both places. The help desk can't show it again. If you no longer have it, create a new token.</text>
+                }
+                else
+                {
+                    <text> They contain your token, so keep them private.</text>
+                }
+            </span>
+            @if (!InstructionsCopied)
+            {
+                <textarea class="dx-textarea dx-mono" rows="12" readonly aria-label="Instructions for your AI app">@Instructions</textarea>
+            }
+        </div>
+    }
 
     <section class="dx-card" style="margin-top: 18px">
         <h2 class="dx-h2" style="margin-bottom: 14px">Connect an app</h2>
@@ -123,7 +145,7 @@ else
                     }
                 </div>
             }
-            <p class="dx-small" style="margin: 0">In the app, add an MCP server with this address and send the token as <code>Authorization: Bearer &lt;token&gt;</code>. Apps that can only sign in with OAuth cannot connect.</p>
+            <p class="dx-small" style="margin: 0">Select <strong>Copy instructions</strong> next to a token and paste the text into your AI app. Or, in the app, add an MCP server with this address and send the token as <code>Authorization: Bearer &lt;token&gt;</code>. Apps that can only sign in with OAuth cannot connect.</p>
         </div>
     </section>
 }
@@ -139,6 +161,11 @@ else
     string BaseUrl = "";
     string Message = "";
     string NewToken;
+    int? NewTokenId;
+    int? InstructionsFor;
+    string Instructions = "";
+    bool InstructionsCopied = false;
+    bool InstructionsHaveToken = false;
     string Name = "";
     string Scope = McpScopes.Customer;
     int Days = McpTokenService.DefaultDays;
@@ -152,16 +179,49 @@ else
 
     async Task CopyToken()
     {
+        Copied = await CopyAsync(NewToken);
+    }
+
+    async Task CopyInstructions(McpTokenInfo token)
+    {
+        // Only a hash is stored, so the token can be included only while it is still on screen
+        string known = token.TokenId == NewTokenId ? NewToken : null;
+        string text = McpInstructions.Build(BaseUrl, token.Scope, known);
+        bool copied = await CopyAsync(text);
+
+        Instructions = text;
+        InstructionsHaveToken = known != null;
+        InstructionsCopied = copied;
+        InstructionsFor = token.TokenId;
+    }
+
+    async Task<bool> CopyAsync(string text)
+    {
         try
         {
-            await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", NewToken);
-            Copied = true;
+            await JSRuntime.InvokeVoidAsync("navigator.clipboard.writeText", text);
+            return true;
         }
         catch (Exception)
         {
-            // The browser did not allow it: the token is on screen to copy by hand
-            Copied = false;
+            // The browser did not allow it: the text is on screen to copy by hand
+            return false;
         }
+    }
+
+    void ForgetNewToken()
+    {
+        NewToken = null;
+        NewTokenId = null;
+        ForgetInstructions();
+    }
+
+    void ForgetInstructions()
+    {
+        InstructionsFor = null;
+        Instructions = "";
+        InstructionsCopied = false;
+        InstructionsHaveToken = false;
     }
 
     protected override async Task OnInitializedAsync()
@@ -203,7 +263,9 @@ else
             return;
         }
 
+        ForgetInstructions();
         NewToken = created.Token;
+        NewTokenId = created.Info.TokenId;
         Copied = false;
         Name = "";
         Tokens = await _Tokens.ListAsync(Actor);
@@ -212,6 +274,16 @@ else
     async Task Revoke(McpTokenInfo token)
     {
         await _Tokens.RevokeAsync(Actor, token.TokenId);
+
+        if (NewTokenId == token.TokenId)
+        {
+            ForgetNewToken();
+        }
+        else if (InstructionsFor == token.TokenId)
+        {
+            ForgetInstructions();
+        }
+
         Tokens = await _Tokens.ListAsync(Actor);
     }
 }
