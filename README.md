@@ -43,17 +43,30 @@ The AI is optional. With it off, you have a complete ticket system with roles, t
 
 ## Guides and videos
 
+<table>
+  <tr>
+    <td width="33%"><a href="https://youtu.be/EqYAjiQIxBo"><img src="https://adefhelpdesk.com/uploads/help6/ADefHelpDesk-Sizzle-Reel.jpg" alt="Watch the 30-second overview on YouTube"></a></td>
+    <td width="33%"><a href="https://youtu.be/UTqwdtt7qXg"><img src="https://adefhelpdesk.com/uploads/help6/ADefHelpDesk-Customer-Guide.jpg" alt="Watch the customer guide on YouTube"></a></td>
+    <td width="33%"><a href="https://youtu.be/sZviapruHuw"><img src="https://adefhelpdesk.com/uploads/help6/ADefHelpDesk-Administrator-Guide.jpg" alt="Watch the administrator guide on YouTube"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><b>▶ Overview (30 sec)</b></td>
+    <td align="center"><b>▶ Customer guide (5 min)</b></td>
+    <td align="center"><b>▶ Administrator guide (9 min)</b></td>
+  </tr>
+</table>
+
 | Guide | Video | What it covers |
 | --- | --- | --- |
-| [Customer guide](ADefHelpDeskWebApp/wwwroot/help/customer-guide.md) | [Watch (5 min)](https://adefhelpdesk.com/ViewBlogPost/6) | Ask for help, follow your tickets and reply to the support team |
-| [Administrator guide](ADefHelpDeskWebApp/wwwroot/help/administrator-guide.md) | [Watch (9 min)](https://adefhelpdesk.com/ViewBlogPost/7) | Set up the help desk, work on tickets and run the AI assistant |
+| [Customer guide](ADefHelpDeskWebApp/wwwroot/help/customer-guide.md) | [Watch (5 min)](https://youtu.be/UTqwdtt7qXg) | Ask for help, follow your tickets and reply to the support team |
+| [Administrator guide](ADefHelpDeskWebApp/wwwroot/help/administrator-guide.md) | [Watch (9 min)](https://youtu.be/sZviapruHuw) | Set up the help desk, work on tickets and run the AI assistant |
 | [Installing on your own server](Docs/Installing.md) | | Windows Server with IIS and SQL Server |
 | [Configuration](Docs/Configuration.md) | | Log storage, proxies, AI providers, MCP, screen help and test accounts |
 | [Upgrading](Docs/Upgrading.md) | | For existing sites: the steps and the breaking changes |
 | [API and integrations](Docs/Integrations.md) | | Call the REST API, with an example, and articles on connecting other programs |
 | [Data dictionary](Docs/DataDictionary.md) | | What each database table holds |
 
-Short on time? [Watch the 30-second overview](https://adefhelpdesk.com/ViewBlogPost/8). The guides and their videos are also on every site, under **Help** in the top menu.
+Short on time? [Watch the 30-second overview](https://youtu.be/EqYAjiQIxBo). The guides and their videos are also on every site, under **Help** in the top menu.
 
 ## Deploy to Azure
 
