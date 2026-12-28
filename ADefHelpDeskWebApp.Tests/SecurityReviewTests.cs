@@ -310,6 +310,34 @@ public class SecurityReviewTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Sign_in_accepts_the_username_or_an_unshared_email()
+    {
+        string db = await sql.CreateDatabaseAsync();
+        TestData.AddUser(db, "admin", true);
+        await using var site = Site(db);
+        _ = site.Services;
+        await AddLogin(site, "low");
+        await AddLogin(site, "other");
+
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(Browser(site), "low", Password)).Status);
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(Browser(site), "LOW@example.test", Password)).Status);
+
+        // Wrong passwords count against the account when the email is used as well
+        Assert.Equal(HttpStatusCode.OK, (await Login(Browser(site), "low@example.test", "wrong")).Status);
+        Assert.Equal("1", await Scalar(db, "SELECT AccessFailedCount FROM AspNetUsers WHERE UserName='low'"));
+
+        // A username wins over the same text as another account's email
+        await Exec(db, "UPDATE AspNetUsers SET UserName='low@example.test', NormalizedUserName='LOW@EXAMPLE.TEST' WHERE UserName='other'");
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(Browser(site), "low@example.test", Password)).Status);
+        Assert.Equal("1", await Scalar(db, "SELECT AccessFailedCount FROM AspNetUsers WHERE UserName='low'"));
+
+        // A shared email is refused, the username still works
+        await Exec(db, "UPDATE AspNetUsers SET Email='shared@example.test', NormalizedEmail='SHARED@EXAMPLE.TEST'");
+        Assert.Equal(HttpStatusCode.OK, (await Login(Browser(site), "shared@example.test", Password)).Status);
+        Assert.Equal(HttpStatusCode.Redirect, (await Login(Browser(site), "low", Password)).Status);
+    }
+
+    [Fact]
     public async Task Verified_registration_needs_the_code_once()
     {
         string db = await sql.CreateDatabaseAsync();
@@ -328,6 +356,7 @@ public class SecurityReviewTests(SqlServerFixture sql)
         var asked = await Login(client, "newuser", Password);
         Assert.Equal(HttpStatusCode.OK, asked.Status);
         Assert.Contains("Input.VerificationCode", asked.Html);
+        Assert.Contains("Input.VerificationCode", (await Login(client, "newuser@example.test", Password)).Html);
         Assert.Equal(HttpStatusCode.OK, (await Login(client, "newuser", Password, "WRONG")).Status);
         Assert.Equal("ABCDE", await Scalar(db, "SELECT VerificationCode FROM ADefHelpDesk_Users WHERE Username='newuser'"));
 

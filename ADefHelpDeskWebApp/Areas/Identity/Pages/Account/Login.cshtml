@@ -31,8 +31,8 @@
             <form id="account" method="post" class="dx-stack">
                 <div asp-validation-summary="ModelOnly" class="dx-note dx-note-error" role="alert"></div>
                 <div class="dx-field">
-                    <label asp-for="Input.Email">Email</label>
-                    <input asp-for="Input.Email" class="dx-input" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+                    <label asp-for="Input.Email">Username or email</label>
+                    <input asp-for="Input.Email" class="dx-input" autocomplete="username" aria-required="true" />
                     <span asp-validation-for="Input.Email" class="dx-field-error"></span>
                 </div>
                 <div class="dx-field">

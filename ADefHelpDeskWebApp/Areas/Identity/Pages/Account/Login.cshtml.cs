@@ -75,6 +75,7 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
             ///     directly from your code. This API may change or be removed in future releases.
             /// </summary>
             [Required]
+            [Display(Name = "Username or email")]
             public string Email { get; set; }
 
             /// <summary>
@@ -145,14 +146,16 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
 
             if (ModelState.IsValid)
             {
+                var account = await FindAccountAsync(Input.Email);
+
                 // Verified registration: the emailed code is needed once, together with the password
-                if (!await IsVerifiedAsync())
+                if (!await IsVerifiedAsync(account))
                 {
                     return Page();
                 }
 
                 // Failures count towards the account lockout
-                var result = await _signInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+                var result = await _signInManager.PasswordSignInAsync(account?.UserName ?? Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
                 if (result.Succeeded)
                 {
                     _logger.LogInformation("User logged in.");
@@ -184,10 +187,29 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
             SecurityLog.Write(GetConnectionString(), type, Input.Email, $"{message}: {SecurityLog.Clean(Input.Email, 256)} from {HttpContext.Connection.RemoteIpAddress}");
 
         /// <summary>
+        /// Finds the account by username, or else by email address. Email addresses are not unique:
+        /// when several accounts share one, none is chosen and the username is needed.
+        /// </summary>
+        private async Task<ApplicationUser> FindAccountAsync(string name)
+        {
+            var users = _signInManager.UserManager;
+            var account = await users.FindByNameAsync(name);
+
+            if (account != null)
+            {
+                return account;
+            }
+
+            string email = users.NormalizeEmail(name);
+            var matches = await users.Users.Where(x => x.NormalizedEmail == email).Take(2).ToListAsync();
+            return matches.Count == 1 ? matches[0] : null;
+        }
+
+        /// <summary>
         /// False when the account still waits for the code that was emailed at registration, and the right
         /// code was not entered. Only a visitor who knows the password learns that a code is needed.
         /// </summary>
-        private async Task<bool> IsVerifiedAsync()
+        private async Task<bool> IsVerifiedAsync(ApplicationUser account)
         {
             if (!new GeneralSettings(GetConnectionString()).VerifiedRegistration)
             {
@@ -195,7 +217,6 @@ namespace ADefHelpDeskWebApp.Areas.Identity.Pages.Account
             }
 
             var users = _signInManager.UserManager;
-            var account = await users.FindByNameAsync(Input.Email);
 
             if (account == null)
             {
