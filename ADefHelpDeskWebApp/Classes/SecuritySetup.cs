@@ -103,7 +103,8 @@ namespace ADefHelpDeskWebApp.Classes
                     + "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://fonts.googleapis.com; "
                     + "font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; "
                     + "img-src 'self' data: https:; "
-                    + "connect-src 'self' ws: wss:";
+                    + "connect-src 'self' ws: wss:; "
+                    + "frame-src 'self' https://www.youtube-nocookie.com";
 
                 await next();
             });

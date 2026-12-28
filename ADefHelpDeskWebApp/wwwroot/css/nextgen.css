@@ -258,8 +258,8 @@ a.dx-btn, a.dx-btn:hover { text-decoration: none; }
 
 /* The customer and administrator guides (help/...) */
 .dx-help-guide { max-width: 900px; margin: 0 auto; }
-.dx-help-video > video { max-width: 900px; }
-.dx-help-video video { display: block; width: 100%; height: auto; margin-top: 14px; border: 1px solid var(--dx-line); border-radius: 8px; background: var(--dx-page); }
+.dx-help-video > iframe { max-width: 900px; }
+.dx-help-video iframe { display: block; width: 100%; aspect-ratio: 16 / 9; margin-top: 14px; border: 1px solid var(--dx-line); border-radius: 8px; background: var(--dx-page); }
 .dx-help-guide .kb-page { padding: 28px 32px; line-height: 1.6; }
 .dx-help-guide .kb-page h1 { font-size: 30px; }
 .dx-help-guide .kb-page h2 { font-size: 22px; margin: 36px 0 10px; scroll-margin-top: 16px; }

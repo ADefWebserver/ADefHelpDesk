@@ -176,22 +176,11 @@ public class PageTests(SqlServerFixture sql)
         Assert.Contains("help/administrators", list);
         Assert.Contains("href=\"help/administrators\"", await site.PageAsync(await site.SignInAsync(site.H.StaffUser), "/tickets"));
 
-        // Each page has its own video, with a poster and captions
-        foreach (var (page, video) in new[] { ("/help", "Sizzle-Reel"), ("/help/customers", "Customer-Guide"), ("/help/administrators", "Administrator-Guide") })
+        // Each page has its own video on YouTube
+        foreach (var (page, video) in new[] { ("/help", "EqYAjiQIxBo"), ("/help/customers", "UTqwdtt7qXg"), ("/help/administrators", "sZviapruHuw") })
         {
             string html = await site.PageAsync(anonymous, page);
-
-            foreach (var (extension, type) in new[] { ("mp4", "video/mp4"), ("jpg", "image/jpeg"), ("vtt", "text/vtt") })
-            {
-                string file = $"help/videos/ADefHelpDesk-{video}.{extension}";
-                Assert.Contains($"\"{file}\"", html);
-
-                // Part of the file, as a browser asks for it when someone skips ahead
-                var request = new HttpRequestMessage(HttpMethod.Get, "/" + file);
-                request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(0, 99);
-                var response = await anonymous.SendAsync(request);
-                Assert.True(response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentType?.MediaType == type, file);
-            }
+            Assert.Equal($"https://www.youtube-nocookie.com/embed/{video}", Regex.Match(html, "<iframe[^>]* src=\"([^\"]+)\"").Groups[1].Value);
         }
 
         foreach (string guide in new[] { "customers", "administrators" })

@@ -15,7 +15,7 @@
     </div>
     <section class="dx-card dx-help-video">
         <h2 class="dx-h2">ADefHelpDesk in 30 seconds</h2>
-        @Video("ADefHelpDesk-Sizzle-Reel", "ADefHelpDesk in 30 seconds")
+        @Video("EqYAjiQIxBo", "ADefHelpDesk in 30 seconds")
     </section>
     <section class="dx-card">
         <h2 class="dx-h2">Customer guide</h2>
@@ -50,7 +50,7 @@ else
         <section class="dx-card dx-help-video">
             <h2 class="dx-h2">Watch the guide</h2>
             <p class="dx-muted">@(GuideKey == HelpGuides.Administrators ? "9 minutes" : "5 minutes"), with captions. The same steps are written out below.</p>
-            @Video(GuideKey == HelpGuides.Administrators ? "ADefHelpDesk-Administrator-Guide" : "ADefHelpDesk-Customer-Guide", PageName + " video")
+            @Video(GuideKey == HelpGuides.Administrators ? "sZviapruHuw" : "UTqwdtt7qXg", PageName + " video")
         </section>
         <article class="dx-card kb-page">@((MarkupString)Html)</article>
     </div>
@@ -70,14 +70,11 @@ else
 
     string PageName => Html == null ? "Help" : GuideKey == HelpGuides.Administrators ? "Administrator guide" : "Customer guide";
 
-    /// <summary>A video from wwwroot/help/videos. The poster and the captions have the same name as the video.</summary>
-    RenderFragment Video(string name, string label) =>
-        @<video @key="name" controls playsinline preload="none" width="1920" height="1080"
-                poster="@($"help/videos/{name}.jpg")" aria-label="@label">
-            <source src="@($"help/videos/{name}.mp4")" type="video/mp4" />
-            <track kind="captions" src="@($"help/videos/{name}.vtt")" srclang="en" label="English" />
-            <a href="@($"help/videos/{name}.mp4")">Download the video</a>
-        </video>;
+    /// <summary>A video on YouTube. The no-cookie address sets no cookies until someone plays the video.</summary>
+    RenderFragment Video(string id, string label) =>
+        @<iframe @key="id" src="@($"https://www.youtube-nocookie.com/embed/{id}")" title="@label" loading="lazy"
+                 allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+                 referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>;
 
     protected override async Task OnParametersSetAsync()
     {
