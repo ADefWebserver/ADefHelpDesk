@@ -951,7 +951,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
         }
         #endregion
 
-        #region public DTOStatus DeleteUser([FromQuery] int UserId)
+        #region public Task<DTOStatus> DeleteUser([FromQuery] int UserId)
         /// <summary>
         /// Delete User
         /// </summary>
@@ -960,7 +960,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
         // JwtBearerDefaults means this method will only work if a Jwt is being passed
         [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)]
         [HttpPost("DeleteUser")]
-        public DTOStatus DeleteUser([FromQuery] int UserId)
+        public async Task<DTOStatus> DeleteUser([FromQuery] int UserId)
         {
             _authenticationService.APISecurityCheck(this.User.Claims, "DeleteUser");
             
@@ -971,7 +971,7 @@ namespace AdefHelpDeskBase.Controllers.WebInterface
             string strCurrentUser = this.User.FindFirst("Username")?.Value;
             string strConnectionString = GetConnectionString();
 
-            string strResponse = UserManagerController.DeleteUser(UserId, _userManager, strConnectionString, strCurrentUser);
+            string strResponse = await UserManagerController.DeleteUserAsync(UserId, _userManager, strConnectionString, strCurrentUser);
 
             if (strResponse != "")
             {

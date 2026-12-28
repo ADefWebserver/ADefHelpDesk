@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=1200"><title>ADefHelpDesk local end-to-end testing plan</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9edf1;color:#191919;font:16px/1.45 "Segoe UI",system-ui,sans-serif}
+main{width:1200px;margin:auto;background:#fff;padding:52px 56px 40px}
+h1{font-size:44px;line-height:1.1;margin:0 0 8px;letter-spacing:-.5px}
+h2{font-size:25px;margin:46px 0 4px}
+h3{margin:0;font-size:19px;line-height:1.25}
+p{margin:0}
+.sub{color:#555;margin:0 0 18px}
+code{font:.88em Consolas,monospace;background:#eef1f4;padding:1px 4px;border-radius:3px;overflow-wrap:anywhere}
+ul,ol{margin:0;padding:0;list-style:none}
+.lead{font-size:19px;max-width:1000px;margin-top:20px}
+.g2{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+.card{border:1px solid #cfd6dc;border-radius:8px;padding:16px 20px}
+.card h3{margin-bottom:6px}
+.dark{background:#1f2d3a;color:#fff;border-radius:8px;padding:18px 24px;margin-top:18px}
+.dark code{background:#38495a}
+/* structure */
+.map{display:grid;grid-template-columns:200px 40px 1fr 40px 190px;align-items:center}
+.node{border:1.5px solid #1f2d3a;border-radius:8px;padding:12px 14px;background:#fff}
+.node b{display:block}
+.node span{font-size:14px;color:#444}
+.arr{text-align:center;font-size:24px;color:#555}
+.site{border:2px solid #257de0;border-radius:10px;padding:14px 16px 16px;background:#f3f8fe}
+.site>b{display:block;margin-bottom:10px}
+.site .g2{gap:10px}
+.site .node{border:1px solid #9fc1e8;padding:9px 12px}
+.node .new{font-size:12.5px;font-weight:600;background:#1a7f37;color:#fff;border-radius:3px;padding:1px 7px;margin-left:6px;display:inline!important}
+.stack>*+*{margin-top:12px}
+/* users */
+.tabs{display:flex;gap:4px;align-items:flex-end}
+.tab{border:1px solid #cfd6dc;border-bottom:0;border-radius:8px 8px 0 0;padding:8px 12px;font-size:14.5px;background:#f4f6f8;flex:1;text-align:center;white-space:nowrap}
+.tab b{display:block;font-size:15.5px}
+.tab.s{background:#1f2d3a;color:#fff}.tab.r{background:#257de0;color:#fff}
+.under{border:1px solid #cfd6dc;border-radius:0 0 8px 8px;padding:12px 18px}
+/* flows */
+.lane{border:1px solid #cfd6dc;border-radius:8px;overflow:hidden}
+.lane header{color:#fff;padding:9px 18px;display:flex;justify-content:space-between;font-weight:600}
+.o header{background:#1f2d3a}.n header{background:#257de0}
+.lane ol{padding:16px 18px 6px;counter-reset:n}
+.lane li{counter-increment:n;position:relative;padding:0 0 12px 38px}
+.lane li:before{content:counter(n);position:absolute;left:0;top:0;width:25px;height:25px;border-radius:50%;background:#fff;border:1.5px solid #1f2d3a;text-align:center;line-height:22px;font-size:13px;font-weight:600;z-index:1}
+.n li:before{border-color:#257de0}
+.lane li:not(:last-child):after{content:"";position:absolute;left:12px;top:25px;bottom:0;width:1.5px;background:#1f2d3a}
+.n li:not(:last-child):after{background:#257de0}
+.lane i{font-style:normal;color:#555;font-size:14.5px;display:block}
+/* scenario list */
+.sc li{display:grid;grid-template-columns:44px 1fr auto;gap:8px;padding:6px 0;border-bottom:1px solid #e4e8eb;font-size:15px}
+.sc b{font-weight:600}
+.sc em,.bug em{font-style:normal;font-size:13px;font-weight:600;color:#a01f20;text-align:right;white-space:nowrap}
+.sc em.k{color:#6b5000}
+/* bugs */
+.bug{border:1px solid #cfd6dc;border-radius:8px;overflow:hidden}
+.bug h3{color:#fff;background:#dc3c3d;padding:9px 16px;font-size:17px}
+.bug.y h3{background:#fbb315;color:#191919}
+.bug.b h3{background:#257de0}
+.bug li{display:grid;grid-template-columns:30px 1fr;gap:8px;padding:8px 16px;border-top:1px solid #e4e8eb;font-size:15px}
+/* gates */
+.gates{display:grid;grid-template-columns:repeat(6,1fr);gap:20px}
+.gates li{border:2px solid #1a7f37;background:#e8f5ea;border-radius:6px;padding:9px 11px;font-size:14.5px;position:relative;min-height:92px}
+.gates b{display:block;font-size:15px}
+.gates li:not(:last-child):after{content:"\203A";position:absolute;right:-16px;top:26px;font-size:24px;color:#555}
+/* tasks */
+.tk li{display:grid;grid-template-columns:30px 1fr;gap:8px;padding:8px 14px;border-top:1px solid #e4e8eb;font-size:15px}
+.tk{border:1px solid #cfd6dc;border-radius:8px;overflow:hidden}
+.tk h3{background:#1f2d3a;color:#fff;padding:10px 16px;font-size:17px}
+.tk .run{background:#e8f5ea}
+.q li{padding:6px 0 6px 28px;position:relative}
+.q li:before{content:"?";position:absolute;left:4px;font-weight:700;color:#1b5fae}
+.y2 li{padding:6px 0 6px 28px;position:relative}
+.y2 li:before{content:"\2713";position:absolute;left:2px;color:#006c10;font-weight:700}
+footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;font-size:14px}
+</style></head><body><main>
+
+<h1>Testing the help desk end to end, locally</h1>
+<p class="sub">ADefHelpDesk 6. Plan of 28 December 2026, not built yet</p>
+<p class="lead">An AI agent creates users, signs in as all of them at once in a real browser, and works through tickets <strong>the old way</strong> (forms) and <strong>the new way</strong> (AI chat). Reading the code for the plan confirmed <strong>16 bugs</strong>, which the plan also fixes.</p>
+
+<h2>How it fits together</h2>
+<p class="sub">One switch starts a separate, empty copy of the help desk. Stopping it discards its database and its emails.</p>
+<div class="map">
+  <div class="stack">
+    <div class="node"><b>AI agent</b><span>Follows the playbook, writes a report</span></div>
+    <div class="node"><b>Developer</b><span>Sets the AI key and model once. The agent never sees the key</span></div>
+  </div>
+  <div class="arr">&rarr;</div>
+  <div class="site"><b>Test site, <code>TestSite=true</code></b>
+    <div class="g2">
+      <div class="node"><b>Web app</b><span>The same code as the normal site</span></div>
+      <div class="node"><b>User endpoint <span class="new">New</span></b><span>Creates users with roles</span></div>
+      <div class="node"><b>SQL Server and Azurite</b><span>Empty at every start</span></div>
+      <div class="node"><b>Mailpit <span class="new">New</span></b><span>Catches every email</span></div>
+    </div>
+  </div>
+  <div class="arr">&rarr;</div>
+  <div class="node"><b>Real AI provider</b><span>New way only. Invented text only, at most 60 AI turns a run</span></div>
+</div>
+
+<h2>Many users, one browser</h2>
+<p class="sub">Each user has their own address, such as <code>https://cust01.dev.localhost:&lt;port&gt;</code>. Sign-in cookies belong to an address, so every tab is a different person.</p>
+<div class="tabs">
+  <div class="tab s"><b>admin, admin2</b>Super Administrators</div>
+  <div class="tab r"><b>staff, staff2</b>Department members</div>
+  <div class="tab"><b>cust01 to cust06</b>Old way</div>
+  <div class="tab"><b>cust07 to cust12</b>New way</div>
+  <div class="tab"><b>self1</b>Registers alone</div>
+  <div class="tab"><b>visitor</b>Not signed in</div>
+</div>
+<div class="under">Everyone signs in on the normal sign-in page. There is no shortcut. The site allows 20 sign-ins a minute, so the agent signs each user in once, at most 15 a minute.</div>
+
+<h2>The two ways to answer a ticket</h2>
+<p class="sub">The main path of each scenario set.</p>
+<div class="g2">
+  <div class="lane o"><header><span>The old way</span><span>14 scenarios</span></header><ol>
+    <li>Customers fill in the ticket form<i>12 tickets from 6 customers, taking turns</i></li>
+    <li>Super Administrators assign a department<i>Its members get an email</i></li>
+    <li>Two administrators open the same ticket<i>The second to change the status is refused</i></li>
+    <li>Staff answer with Save and Email<i>Hidden comments must stay hidden</i></li>
+    <li>The customer replies, staff resolve<i>The team gets an email about the reply</i></li>
+  </ol></div>
+  <div class="lane n"><header><span>The new way</span><span>12 scenarios</span></header><ol>
+    <li>Customers ask a question<i>A ticket is always made</i></li>
+    <li>The AI answers from the help pages<i>Solved: the ticket is closed</i></li>
+    <li>If not, it goes to the right team<i>Chosen from the description of each role</i></li>
+    <li>Staff tell the AI the answer, then approve the email<i>Two administrators, one email</i></li>
+    <li>The answer becomes a help page<i>The next customer gets it from the AI</i></li>
+  </ol></div>
+</div>
+
+<h2>What gets tested</h2>
+<p class="sub">Red numbers are the bugs that a scenario checks.</p>
+<div class="g2" style="gap:44px">
+  <ul class="sc">
+    <li><b>O1</b><span>Six customers create 12 tickets</span><em>Bug 1</em></li>
+    <li><b>O2</b><span>A visitor creates one without signing in</span><em></em></li>
+    <li><b>O3</b><span>Someone registers and creates one</span><em></em></li>
+    <li><b>O4</b><span>Two administrators share out the tickets</span><em></em></li>
+    <li><b>O5</b><span>A hidden comment is edited</span><em>Bug 2</em></li>
+    <li><b>O6</b><span>Answer by email, customer replies</span><em></em></li>
+    <li><b>O7</b><span>Two administrators change the status</span><em></em></li>
+    <li><b>O8</b><span>Two administrators comment together</span><em></em></li>
+    <li><b>O9</b><span>Two administrators change other fields</span><em class="k">Known limit</em></li>
+    <li><b>O10</b><span>A comment is deleted, then edited</span><em>Bug 5</em></li>
+    <li><b>O11</b><span>Two customers tick tags at once</span><em>Bug 3</em></li>
+    <li><b>O12</b><span>Staff create a ticket for a customer</span><em>Bugs 4, 8</em></li>
+    <li><b>O13</b><span>Estimated times, unknown ticket number</span><em>Bugs 6, 7</em></li>
+    <li><b>O14</b><span>Delete a user, create the same name</span><em>Bug 9</em></li>
+  </ul>
+  <ul class="sc">
+    <li><b>N1</b><span>The mode turns on only when it is ready</span><em></em></li>
+    <li><b>N2</b><span>Four customers get answers with a source</span><em></em></li>
+    <li><b>N3</b><span>Two of them say it is solved</span><em></em></li>
+    <li><b>N4</b><span>Two questions go to a team</span><em></em></li>
+    <li><b>N5</b><span>The AI never reveals an internal page</span><em></em></li>
+    <li><b>N6</b><span>A third open ticket is refused</span><em></em></li>
+    <li><b>N7</b><span>Staff answer through the AI and resolve</span><em>Bug 15</em></li>
+    <li><b>N8</b><span>Two administrators send the same draft</span><em>Bugs 2, 14</em></li>
+    <li><b>N9</b><span>Staff answer while the AI still chats</span><em>Bug 10</em></li>
+    <li><b>N10</b><span>Status changes before the draft is sent</span><em></em></li>
+    <li><b>N11</b><span>Apply and reject the same help page</span><em>Bug 16</em></li>
+    <li><b>N12</b><span>Turn the mode off; nothing is lost</span><em></em></li>
+  </ul>
+</div>
+<div class="dark"><strong>The AI words its answers differently each time,</strong> so results look at the status, the source, the team and the number of emails, never at the wording. If the model twice takes another allowed path, the result is &ldquo;AI variance&rdquo;, not a failure.</div>
+
+<h2>16 bugs to fix</h2>
+<p class="sub">Confirmed by reading the code; not reproduced in a browser yet. Bugs 9, 11, 12 and 13 depend on timing, so an automated test proves them.</p>
+<div class="g3">
+  <div class="bug"><h3>Shows or mixes up data</h3><ul>
+    <li><b>2</b><span>Editing a hidden comment, or a private staff message to the AI, shows it to the customer</span></li>
+    <li><b>3</b><span>Tags ticked by one user appear for another</span></li>
+    <li><b>4</b><span>A ticket made for a customer uses the customer's rights and name</span></li>
+  </ul></div>
+  <div class="bug y"><h3>Loses work</h3><ul>
+    <li><b>1</b><span>The Detail text of a new ticket is never saved</span></li>
+    <li><b>7</b><span>Estimated start and end lose their time</span></li>
+    <li><b>10</b><span>After staff answer, replies still go to the AI</span></li>
+    <li><b>11</b><span>Two open drafts for one ticket</span></li>
+    <li><b>12</b><span>The AI's reply is lost when a draft changes</span></li>
+    <li><b>13</b><span>&ldquo;Resolve&rdquo; can silently do nothing</span></li>
+  </ul></div>
+  <div class="bug b"><h3>Wrong page or message</h3><ul>
+    <li><b>5</b><span>Editing a deleted comment creates a new one</span></li>
+    <li><b>6</b><span>An unknown ticket number shows an error</span></li>
+    <li><b>8</b><span>Page 2 of the user lists is wrong</span></li>
+    <li><b>9</b><span>A failed user deletion is hidden</span></li>
+    <li><b>14</b><span>&ldquo;Latest version&rdquo;, but nothing is shown</span></li>
+    <li><b>15</b><span>The ticket window is out of date after Send</span></li>
+    <li><b>16</b><span>&ldquo;Rejected&rdquo;, although it was applied</span></li>
+  </ul></div>
+</div>
+
+<h2>Why the user endpoint is safe</h2>
+<p class="sub">A request must pass every check. It can create test users only, and never changes a password.</p>
+<ol class="gates">
+  <li><b>Development only</b>Three switches; one is on only in the test site</li>
+  <li><b>This computer</b>Calls from another machine get 404</li>
+  <li><b>No proxy</b>Forwarded requests get 404</li>
+  <li><b>Local address</b>Only <code>localhost</code> names</li>
+  <li><b>Own header</b>Web pages on other sites cannot send it</li>
+  <li><b>Test names only</b><code>@adefhelpdesk<wbr>.test</code></li>
+</ol>
+
+<h2>The work, in order</h2>
+<p class="sub">13 pull requests and 2 test runs.</p>
+<div class="g3">
+  <div class="tk"><h3>Build</h3><ul>
+    <li><b>1</b><span>Test site and mail catcher</span></li>
+    <li><b>2</b><span>Shared code that creates accounts</span></li>
+    <li><b>3</b><span>User endpoint, with tests</span></li>
+    <li><b>4</b><span>Playbook: start, sign in, rules</span></li>
+    <li><b>5</b><span>Playbook: exact clicks for 26 scenarios</span></li>
+    <li class="run"><b>6</b><span><strong>First run</strong> on the code as it is</span></li>
+  </ul></div>
+  <div class="tk"><h3>Fix the old way</h3><ul>
+    <li><b>7</b><span>Hidden comments and tags (2, 3)</span></li>
+    <li><b>8</b><span>User lists and deletion (8, 9)</span></li>
+    <li><b>9</b><span>New-ticket form (1, 4)</span></li>
+    <li><b>10</b><span>Opening tickets and comments (5, 6, 7)</span></li>
+  </ul></div>
+  <div class="tk"><h3>Fix the new way, then prove it</h3><ul>
+    <li><b>11</b><span>Two administrators, one AI thread (11, 12)</span></li>
+    <li><b>12</b><span>Sending a draft (10, 13)</span></li>
+    <li><b>13</b><span>AI panel messages (14, 15)</span></li>
+    <li><b>14</b><span>Rejecting a help page (16)</span></li>
+    <li class="run"><b>15</b><span><strong>Final run</strong> on a fresh site</span></li>
+  </ul></div>
+</div>
+
+<h2>Done when, and still to decide</h2>
+<p class="sub">Checks for the finished work, and questions for the team.</p>
+<div class="g2">
+  <div class="card"><h3>Done when</h3><ul class="y2">
+    <li>A fresh agent runs both sets from the playbook alone</li>
+    <li>Every old-way scenario passes; O9 is only recorded</li>
+    <li>No new-way failure, at most 2 &ldquo;AI variance&rdquo;</li>
+    <li>3 customers and 3 administrators signed in at once</li>
+    <li>The developer's own tickets and users are unchanged</li>
+  </ul></div>
+  <div class="card"><h3>Still to decide</h3><ul class="q">
+    <li>Which AI provider and model? Needed before the new way can be tested</li>
+    <li>Should two administrators be warned when they overwrite each other's description, priority or dates?</li>
+    <li>Should the three fixed test accounts exist only under Aspire? Today a hosted site set to Development would create them</li>
+    <li>Test other languages and upset customers later?</li>
+  </ul></div>
+</div>
+<footer>Source: Docs/Local-End-to-End-Testing-Plan.md. Separate addresses for each user were checked in a browser, without signing in. The rest is a plan.</footer>
+</main></body></html>

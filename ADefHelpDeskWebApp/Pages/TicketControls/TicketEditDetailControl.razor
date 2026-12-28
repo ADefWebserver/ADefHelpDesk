@@ -45,7 +45,7 @@
         <RadzenProgressBar Value="100" ShowValue="false" Mode="ProgressBarMode.Indeterminate" Style="margin-bottom: 20px" />
     }
     <div class="col-xl-12 col-lg-12 py-2">
-        @if ((@IsAdmin) && (@SelectedTaskDetail.detailType != "Work"))
+        @if ((@IsAdmin) && (TicketFormRules.CanChangeVisibility(SelectedTaskDetail.detailType)))
         {
             <RadzenCheckBox @bind-Value=@boolVisibleToRequester Name="VisibleToRequester" TValue="bool" Style="margin-bottom: 10px" />
             <RadzenLabel Text="Visible to requester" Component="VisibleToRequester" Style="margin-left: 8px; vertical-align: middle; margin-bottom: 10px" />
@@ -60,7 +60,7 @@
             }
             @if (@IsAdmin)
             {
-                @if (@SelectedTaskDetail.detailType != "Work")
+                @if (TicketFormRules.CanChangeVisibility(SelectedTaskDetail.detailType))
                 {
                     <RadzenButton ButtonStyle="ButtonStyle.Success" Icon="mail" Click=@(() => SaveComment(true)) Text="Save and Email" Style="margin-bottom: 10px" />
                 }
@@ -190,6 +190,9 @@
 
     protected override async Task OnInitializedAsync()
     {
+        // The box shows how the comment is now. Set before the first await, so that it is right on the first render.
+        boolVisibleToRequester = TicketFormRules.IsVisibleToRequester(SelectedTaskDetail.detailType);
+
         // Get database conection string
         strDefaultConnection = _configuration["ConnectionStrings:DefaultConnection"];
 
@@ -311,10 +314,7 @@
             await ReadFileIntoMemory();
 
             // Set Detail Visibility (because Admin can change it)
-            if (SelectedTaskDetail.detailType != "Work")
-            {
-                SelectedTaskDetail.detailType = (boolVisibleToRequester) ? "Comment - Visible" : "Comment";
-            }
+            SelectedTaskDetail.detailType = TicketFormRules.DetailTypeToSave(SelectedTaskDetail.detailType, boolVisibleToRequester);
 
             // Clear any Task Details
             SelectedTask.colDTOTaskDetail = new List<DTOTaskDetail>();

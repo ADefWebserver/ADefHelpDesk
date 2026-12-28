@@ -335,6 +335,11 @@ namespace AdefHelpDeskBase.Controllers
                               where task.TaskId == paramDTOTask.taskId
                               select task).FirstOrDefault();
 
+                    if (Result == null)
+                    {
+                        return objTask;
+                    }
+
                     // Must be a Administrator or Requester to only use TaskId
                     if (!IsAdministrator)
                     {
@@ -348,20 +353,15 @@ namespace AdefHelpDeskBase.Controllers
                     }
                 }
 
-                if (Result == null)
-                {
-                    return objTask;
-                }
-
                 objTask.taskId = Result.TaskId;
                 objTask.status = Result.Status;
                 objTask.assignedRoleId = Result.AssignedRoleId;
                 objTask.createdDate = Result.CreatedDate.ToShortDateString();
                 objTask.description = Result.Description;
                 objTask.dueDate = (Result.DueDate != null) ? Result.DueDate.Value.ToShortDateString() : "";
-                objTask.estimatedCompletion = (Result.EstimatedCompletion != null) ? Result.EstimatedCompletion.Value.ToShortDateString() : "";
+                objTask.estimatedCompletion = (Result.EstimatedCompletion != null) ? Result.EstimatedCompletion.Value.ToShortDateString() + " " + Result.EstimatedCompletion.Value.ToShortTimeString() : "";
                 objTask.estimatedHours = Result.EstimatedHours;
-                objTask.estimatedStart = (Result.EstimatedStart != null) ? Result.EstimatedStart.Value.ToShortDateString() : "";
+                objTask.estimatedStart = (Result.EstimatedStart != null) ? Result.EstimatedStart.Value.ToShortDateString() + " " + Result.EstimatedStart.Value.ToShortTimeString() : "";
                 objTask.portalId = Result.PortalId;
                 objTask.priority = Result.Priority;
                 objTask.requesterEmail = Result.RequesterEmail;

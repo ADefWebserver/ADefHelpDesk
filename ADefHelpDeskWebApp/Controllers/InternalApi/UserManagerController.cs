@@ -104,7 +104,7 @@ namespace AdefHelpDeskBase.Controllers
         #endregion
 
         #region public Task<DTOStatus> Delete(int id, string CurrentUserName)
-        public Task<DTOStatus> Delete(int id, string CurrentUserName)
+        public async Task<DTOStatus> Delete(int id, string CurrentUserName)
         {
             // Status to return
             DTOStatus objDTOStatus = new DTOStatus();
@@ -114,22 +114,22 @@ namespace AdefHelpDeskBase.Controllers
             // Must be a Super Administrator to call this Method
             if (!UtilitySecurity.IsSuperUser(CurrentUserName, GetConnectionString()))
             {
-                return Task.FromResult(objDTOStatus);
+                return objDTOStatus;
             }
 
-            var result = DeleteUser(id, _userManager, GetConnectionString(), CurrentUserName);
+            var result = await DeleteUserAsync(id, _userManager, GetConnectionString(), CurrentUserName);
 
             if (result != "")
             {
                 objDTOStatus.Success = false;
                 objDTOStatus.StatusMessage = result;
-                return Task.FromResult(objDTOStatus);
+                return objDTOStatus;
             }
             else
             {
                 objDTOStatus.Success = true;
                 objDTOStatus.StatusMessage = "";
-                return Task.FromResult(objDTOStatus);
+                return objDTOStatus;
             }
         }
         #endregion
@@ -227,7 +227,7 @@ namespace AdefHelpDeskBase.Controllers
 
                 // Paginate results
                 var QueryResult = (from user in Result
-                                   select user).OrderByDescending(x => x.LastName)
+                                   select user).OrderByDescending(x => x.LastName).ThenBy(x => x.UserId)
                                    .Skip(searchData.rowsPerPage * (searchData.pageNumber))
                                    .Take(searchData.rowsPerPage).ToList();
 
@@ -623,8 +623,8 @@ namespace AdefHelpDeskBase.Controllers
         }
         #endregion
 
-        #region public static string DeleteUser(int id, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser)
-        public static string DeleteUser(int id, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser)
+        #region public static Task<string> DeleteUserAsync(int id, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser)
+        public static async Task<string> DeleteUserAsync(int id, UserManager<ApplicationUser> _userManager, string ConnectionString, string strCurrentUser)
         {
             var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
             optionsBuilder.UseSqlServer(ConnectionString);
@@ -648,13 +648,31 @@ namespace AdefHelpDeskBase.Controllers
                     return "You cannot delete your own account";
                 }
 
-                // Get user in UserManager
-                var objUser = Task.Run(() => _userManager.FindByNameAsync(objDTOUser.Username)).Result;
+                // Delete the sign-in account first. The other way round, a failure would leave
+                // an account that can still sign in and that nobody can find or remove.
+                try
+                {
+                    var objUser = await _userManager.FindByNameAsync(objDTOUser.Username);
+
+                    if (objUser != null)
+                    {
+                        var identityResult = await _userManager.DeleteAsync(objUser);
+
+                        if (!identityResult.Succeeded)
+                        {
+                            return SignInNotDeleted(string.Join(" ", identityResult.Errors.Select(x => x.Description)));
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return SignInNotDeleted(ex.GetBaseException().Message);
+                }
 
                 // Delete all roles
                 foreach (var itemRole in objDTOUser.AdefHelpDeskUserRoles)
                 {
-                    var objUserRole = Task.Run(() => context.AdefHelpDeskUserRoles.SingleOrDefaultAsync(x => x.UserRoleId == itemRole.UserRoleId)).Result;
+                    var objUserRole = await context.AdefHelpDeskUserRoles.SingleOrDefaultAsync(x => x.UserRoleId == itemRole.UserRoleId);
                     context.AdefHelpDeskUserRoles.Remove(objUserRole);
                 }
 
@@ -663,10 +681,7 @@ namespace AdefHelpDeskBase.Controllers
 
                 // Delete User in AdefHelpDeskUsers
                 context.AdefHelpDeskUsers.Remove(objDTOUser);
-                context.SaveChanges();
-
-                // Delete the User in UserManager              
-                _userManager.DeleteAsync(objUser);
+                await context.SaveChangesAsync();
 
                 SecurityLog.Write(ConnectionString, SecurityLog.UserDeleted, strCurrentUser,
                     $"User {objDTOUser.Username} (id {id}) deleted by {strCurrentUser}. SuperUser={objDTOUser.IsSuperUser}");
@@ -674,6 +689,9 @@ namespace AdefHelpDeskBase.Controllers
 
             return "";
         }
+
+        private static string SignInNotDeleted(string strReason) =>
+            $"The user was not deleted, because the sign-in account could not be deleted: {strReason} Reload the page and try again.";
         #endregion
 
         // Utility

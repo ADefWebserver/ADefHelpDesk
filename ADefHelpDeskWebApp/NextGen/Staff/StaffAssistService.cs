@@ -55,7 +55,8 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
         Task<StaffTurn> SendAsync(HelpDeskActor actor, int taskId, string text, IReadOnlyList<StaffFile> files, CancellationToken ct = default);
         Task<DraftView> SaveDraftAsync(HelpDeskActor actor, int draftId, string subject, string bodyMarkdown, SendAs sendAs, byte[] rowVer, CancellationToken ct = default);
         Task<ApproveResult> ApproveDraftAsync(HelpDeskActor actor, int draftId, bool resolveTicket, byte[] rowVer, CancellationToken ct = default);
-        Task DiscardDraftAsync(HelpDeskActor actor, int draftId, byte[] rowVer, CancellationToken ct = default);
+        /// <summary>False when someone else changed, sent or discarded the draft first; it is then left as it is.</summary>
+        Task<bool> DiscardDraftAsync(HelpDeskActor actor, int draftId, byte[] rowVer, CancellationToken ct = default);
         Task<string?> SuggestForCommentAsync(HelpDeskActor actor, int detailId, CancellationToken ct = default);
         /// <summary>What the AI tried, why the ticket was sent here, the staff thread and the open draft. Null for tickets without an AI row.</summary>
         Task<StaffThreadView?> GetThreadAsync(HelpDeskActor actor, int taskId, CancellationToken ct = default);
@@ -395,40 +396,7 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
             int? draftId = null;
             int? proposalId = null;
 
-            await using (var context = await _db.CreateDbContextAsync(ct))
-            {
-                TicketLifecycle.AddMessage(context, taskId, 0, MessageAuthor.Ai, MessageThread.Staff, replyHtml);
-
-                // One open draft per ticket: a new draft replaces the text of the open one
-                if (parsed?.Draft != null && !string.IsNullOrWhiteSpace(parsed.Draft.BodyMarkdown))
-                {
-                    var draft = await context.AdefHelpDeskAiDraft.FirstOrDefaultAsync(x => x.TaskId == taskId && x.State == DraftState.Draft, ct);
-
-                    if (draft == null)
-                    {
-                        draft = new AdefHelpDeskAiDraft
-                        {
-                            TaskId = taskId,
-                            SendAs = (byte)SendAs.Ai,
-                            State = DraftState.Draft,
-                            CreatedByUserId = actor.UserId,
-                            CreatedUtc = DateTime.UtcNow,
-                        };
-                        context.AdefHelpDeskAiDraft.Add(draft);
-                    }
-
-                    string subject = string.IsNullOrWhiteSpace(parsed.Draft.Subject) ? $"About your Help Desk ticket (#{taskId})" : parsed.Draft.Subject.Trim();
-                    draft.Subject = subject.Length > 200 ? subject.Substring(0, 200) : subject;
-                    draft.BodyMarkdown = parsed.Draft.BodyMarkdown.Trim();
-
-                    await TicketLifecycle.SaveMessagesAsync(context, ct);
-                    draftId = draft.DraftId;
-                }
-                else
-                {
-                    await TicketLifecycle.SaveMessagesAsync(context, ct);
-                }
-            }
+            draftId = await SaveAiReplyAsync(actor, taskId, replyHtml, parsed?.Draft, ct);
 
             // A page proposal. It never carries a site address, and staff must apply it.
             if (options.KnowledgebaseEnabled && parsed?.Proposal != null && !string.IsNullOrWhiteSpace(parsed.Proposal.Markdown) && !string.IsNullOrWhiteSpace(parsed.Proposal.Path))
@@ -449,7 +417,68 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
             return new StaffTurn(replyHtml, draftId, proposalId);
         }
 
+        /// <summary>
+        /// Saves the AI's reply and its draft. A ticket has one open draft: the lock stops two
+        /// answers from both adding one. When the draft was saved, sent or discarded while the AI
+        /// was writing, the work starts again with fresh rows, so a sent draft is never changed.
+        /// </summary>
+        private async Task<int?> SaveAiReplyAsync(HelpDeskActor actor, int taskId, string replyHtml, DraftJson? newDraft, CancellationToken ct)
+        {
+            for (int attempt = 1; ; attempt++)
+            {
+                await using var context = await _db.CreateDbContextAsync(ct);
+                await using var transaction = await context.Database.BeginTransactionAsync(ct);
+
+                await context.Database.ExecuteSqlRawAsync(
+                    "EXEC sp_getapplock @Resource = {0}, @LockMode = 'Exclusive', @LockOwner = 'Transaction', @LockTimeout = 15000",
+                    new object[] { "ADefHelpDesk-Draft-" + taskId }, ct);
+
+                TicketLifecycle.AddMessage(context, taskId, 0, MessageAuthor.Ai, MessageThread.Staff, replyHtml);
+                AdefHelpDeskAiDraft? draft = null;
+
+                // One open draft per ticket: a new draft replaces the text of the open one
+                if (newDraft != null && !string.IsNullOrWhiteSpace(newDraft.BodyMarkdown))
+                {
+                    draft = await context.AdefHelpDeskAiDraft.FirstOrDefaultAsync(x => x.TaskId == taskId && x.State == DraftState.Draft, ct);
+
+                    if (draft == null)
+                    {
+                        draft = new AdefHelpDeskAiDraft
+                        {
+                            TaskId = taskId,
+                            SendAs = (byte)SendAs.Ai,
+                            State = DraftState.Draft,
+                            CreatedByUserId = actor.UserId,
+                            CreatedUtc = DateTime.UtcNow,
+                        };
+                        context.AdefHelpDeskAiDraft.Add(draft);
+                    }
+
+                    string subject = string.IsNullOrWhiteSpace(newDraft.Subject) ? $"About your Help Desk ticket (#{taskId})" : newDraft.Subject.Trim();
+                    draft.Subject = subject.Length > 200 ? subject.Substring(0, 200) : subject;
+                    draft.BodyMarkdown = newDraft.BodyMarkdown.Trim();
+                }
+
+                try
+                {
+                    await TicketLifecycle.SaveMessagesAsync(context, ct);
+                    await transaction.CommitAsync(ct);
+                    return draft?.DraftId;
+                }
+                catch (DbUpdateConcurrencyException) when (attempt < 5)
+                {
+                    await transaction.RollbackAsync(ct);
+                }
+            }
+        }
+
         // ---- Drafts -----------------------------------------------------------
+
+        /// <summary>What to tell someone whose change was refused, by the draft as it is now.</summary>
+        public static string ConflictText(DraftView? latest) =>
+            latest != null && latest.State == DraftState.Draft
+                ? "Someone else changed this draft. Here is the latest version."
+                : "Someone else already sent or discarded this draft.";
 
         public async Task<DraftView> SaveDraftAsync(HelpDeskActor actor, int draftId, string subject, string bodyMarkdown, SendAs sendAs, byte[] rowVer, CancellationToken ct = default)
         {
@@ -500,7 +529,8 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
 
             if (draft.State != DraftState.Draft || !draft.RowVer.SequenceEqual(rowVer))
             {
-                return new ApproveResult(false, true, "Someone else changed this draft. Here is the latest version.", View(draft, true));
+                var current = View(draft, true);
+                return new ApproveResult(false, true, ConflictText(current), current);
             }
 
             if (string.IsNullOrWhiteSpace(draft.BodyMarkdown))
@@ -546,11 +576,14 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
                     $"<p>Hello {WebUtility.HtmlEncode(name)},</p>{answerHtml}<p>{signature}</p>{link}", ct);
             }
 
+            bool notResolved = false;
+
             if (resolveTicket)
             {
-                await context.Database.ExecuteSqlRawAsync(
+                int changed = await context.Database.ExecuteSqlRawAsync(
                     "UPDATE ADefHelpDesk_Tasks SET Status = {0} WHERE TaskID = {1} AND Status = {2}",
                     new object[] { TicketStatus.Resolved, task.TaskId, task.Status }, ct);
+                notResolved = changed == 0;
             }
 
             try
@@ -564,14 +597,20 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
                 await transaction.RollbackAsync(ct);
                 await using var fresh = await _db.CreateDbContextAsync(ct);
                 var latest = await fresh.AdefHelpDeskAiDraft.AsNoTracking().FirstOrDefaultAsync(x => x.DraftId == draftId, ct);
-                return new ApproveResult(false, true, "Someone else already sent or changed this draft.", latest == null ? null : View(latest, true));
+                var current = latest == null ? null : View(latest, true);
+                return new ApproveResult(false, true, ConflictText(current), current);
             }
 
             Log.InsertLog(Connection, task.TaskId, actor.UserId, $"{actor.UserName} approved the answer to the customer (sent as {senderName}).");
-            return new ApproveResult(true, false, null, View(draft));
+
+            // Staff answered: the team follows up from here, not the AI
+            NextGenServices.Lifecycle?.OnTicketUpdated(task.TaskId);
+
+            return new ApproveResult(true, false,
+                notResolved ? "The answer was sent, but the ticket was not resolved because someone changed it." : null, View(draft));
         }
 
-        public async Task DiscardDraftAsync(HelpDeskActor actor, int draftId, byte[] rowVer, CancellationToken ct = default)
+        public async Task<bool> DiscardDraftAsync(HelpDeskActor actor, int draftId, byte[] rowVer, CancellationToken ct = default)
         {
             RequireStaff(actor);
             await using var context = await _db.CreateDbContextAsync(ct);
@@ -579,7 +618,7 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
 
             if (draft == null || !draft.RowVer.SequenceEqual(rowVer))
             {
-                return;
+                return false;
             }
 
             draft.State = DraftState.Discarded;
@@ -587,10 +626,12 @@ namespace ADefHelpDeskWebApp.NextGen.Staff
             try
             {
                 await context.SaveChangesAsync(ct);
+                return true;
             }
             catch (DbUpdateConcurrencyException)
             {
                 // Someone else changed it; leave theirs
+                return false;
             }
         }
 

@@ -208,9 +208,8 @@ else
     async Task Reject(KbProposalView proposal)
     {
         Busy = true;
-        await _Kb.RejectAsync(Actor, proposal.ProposalId);
-        Message = "Rejected. Nothing was changed.";
-        MessageOk = true;
+        MessageOk = await _Kb.RejectAsync(Actor, proposal.ProposalId);
+        Message = MessageOk ? "Rejected. Nothing was changed." : "This proposal was already decided.";
         await LoadAsync();
         Busy = false;
     }

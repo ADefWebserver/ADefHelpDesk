@@ -392,7 +392,7 @@
 
         if (saved.Conflict)
         {
-            Message = "Someone else changed this draft. Here is the latest version.";
+            Message = StaffAssistService.ConflictText(saved);
             MessageOk = false;
             return false;
         }
@@ -426,8 +426,9 @@
 
             if (result.Ok)
             {
-                Message = "The answer was added to the ticket and the email is on its way.";
-                MessageOk = true;
+                // A message on success means that part of it did not happen
+                Message = result.Message ?? "The answer was added to the ticket and the email is on its way.";
+                MessageOk = result.Message == null;
                 Draft = null;
                 await AnswerSent.InvokeAsync();
             }
@@ -446,10 +447,9 @@
     async Task Discard()
     {
         Busy = true;
-        await _Staff.DiscardDraftAsync(Actor, Draft.DraftId, Draft.RowVer);
-        Message = "The draft was discarded. Nothing was sent.";
-        MessageOk = true;
+        MessageOk = await _Staff.DiscardDraftAsync(Actor, Draft.DraftId, Draft.RowVer);
         await LoadAsync();
+        Message = MessageOk ? "The draft was discarded. Nothing was sent." : StaffAssistService.ConflictText(Draft);
         Busy = false;
     }
 }

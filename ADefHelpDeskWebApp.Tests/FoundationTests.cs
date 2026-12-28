@@ -302,7 +302,12 @@ public class FoundationTests(SqlServerFixture sql)
         Assert.Equal(KbSaveStatus.NotAllowed, (await h.Kb.ApplyAsync(await h.Actor(reader), third, null)).Status);
         var customer = await h.CustomerActor();
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => h.Kb.ProposeAsync(customer, new KbProposalDraft(KbProposalKind.NewPage, null, "X", "X", "Customer", "x", "x", null)));
-        await h.Kb.RejectAsync(approver, third);
+        Assert.True(await h.Kb.RejectAsync(approver, third));
+
+        // Rejecting something that was already decided says so, and changes nothing
+        Assert.False(await h.Kb.RejectAsync(approver, third));
+        Assert.False(await h.Kb.RejectAsync(approver, fresh));
+        Assert.Equal(KbProposalState.Applied, await h.QueryAsync(c => c.AdefHelpDeskKbProposal.Where(x => x.ProposalId == fresh).Select(x => x.State).SingleAsync()));
         Assert.Null(await h.Kb.ReadAsync(KbReader.Staff, "New/Page"));
     }
 

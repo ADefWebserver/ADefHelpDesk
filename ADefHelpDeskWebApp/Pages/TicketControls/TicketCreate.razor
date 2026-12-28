@@ -43,7 +43,7 @@
                                 <tr>
                                     <td></td>
                                     <td>
-                                        @if (objCurrentUser.userId != -1)
+                                        @if (objRequester.userId != -1)
                                         {
                                             <a href="javascript: void(0)" @onclick="ClearUser"><b>[Clear User]</b></a>
                                         }
@@ -61,7 +61,7 @@
                                 <td>
                                     @if (!ShowManualUser)
                                     {
-                                        @($"{objCurrentUser.firstName} {objCurrentUser.lastName}  ")
+                                        @($"{objRequester.firstName} {objRequester.lastName}  ")
                                     }
                                     else
                                     {
@@ -76,7 +76,7 @@
                                 <td>
                                     @if (!ShowManualUser)
                                     {
-                                        @($"{objCurrentUser.email}")
+                                        @($"{objRequester.email}")
                                     }
                                     else
                                     {
@@ -288,7 +288,9 @@
     public string FileUploadPermission = "";
 
     private bool ShowManualUser = true;
+    // The person who is signed in, and the person the ticket is for. An administrator can choose another requester.
     private DTOUser objCurrentUser = new DTOUser() { userId = -1 };
+    private DTOUser objRequester = new DTOUser() { userId = -1 };
     private DTOTaskForm NewTask = new DTOTaskForm();
     private DTOTaskDetailForm NewTaskDetail = new DTOTaskDetailForm();
     private List<CategoryDTO> colAllTags = new List<CategoryDTO>();
@@ -310,6 +312,7 @@
         if (CurrentUser.Identity != null)
         {
             objCurrentUser = UtilitySecurity.UserFromUserName(CurrentUser.Identity.Name, strDefaultConnection);
+            objRequester = objCurrentUser;
         }
 
         if (CurrentUser.Identity.IsAuthenticated)
@@ -330,7 +333,8 @@
 
         populateDropdowns();
 
-        colAllTags = _CategoryTreeController.GetCategoryTree(!IsAdmin, true, new List<int>());
+        // Not from the cache: the ticks are kept in the tree, so every form needs a tree of its own
+        colAllTags = _CategoryTreeController.GetCategoryTree(!IsAdmin, false, new List<int>());
 
         if(ticketPassword != null)
         {
@@ -432,7 +436,7 @@
             NewDTOTask.estimatedCompletion = (NewTask.EstimatedCompletion.HasValue) ? NewTask.EstimatedCompletion.Value.ToShortDateString() + " " + NewTask.EstimatedCompletion.Value.ToShortTimeString() : "";
             NewDTOTask.dueDate = (NewTask.DueDate.HasValue) ? NewTask.DueDate.Value.ToShortDateString() : "";
             NewDTOTask.assignedRoleId = (NewTask.AssignedRoleId != null) ? Convert.ToInt32(NewTask.AssignedRoleId) : null;
-            NewDTOTask.requesterUserId = (objCurrentUser.userId != -1) ? objCurrentUser.userId : null;
+            NewDTOTask.requesterUserId = (objRequester.userId != -1) ? objRequester.userId : null;
             NewDTOTask.requesterName = NewTask.RequesterName;
             NewDTOTask.requesterEmail = NewTask.RequesterEmail;
             NewDTOTask.requesterPhone = NewTask.RequesterPhone;
@@ -441,7 +445,7 @@
             NewDTOTask.colDTOTaskDetail = new List<DTOTaskDetail>();
 
             var NewDTOTaskDetail = new DTOTaskDetail();
-            NewDTOTaskDetail.description = NewTask.Description;
+            NewDTOTaskDetail.description = TicketFormRules.FirstComment(NewTaskDetail.Description, NewTask.Description);
             NewDTOTaskDetail.insertDate = DateTime.Now.ToShortDateString() + " " + DateTime.Now.ToShortTimeString();
             NewDTOTaskDetail.startTime = (NewTaskDetail.StartTime.HasValue) ? NewTaskDetail.StartTime.Value.ToShortDateString() + " " + NewTaskDetail.StartTime.Value.ToShortTimeString() : "";
             NewDTOTaskDetail.stopTime = (NewTaskDetail.StopTime.HasValue) ? NewTaskDetail.StopTime.Value.ToShortDateString() + " " + NewTaskDetail.StopTime.Value.ToShortTimeString() : "";
@@ -517,7 +521,7 @@
 
     private void ClearUser()
     {
-        objCurrentUser.userId = -1;
+        objRequester = new DTOUser() { userId = -1 };
         ShowManualUser = true;
     }
 
@@ -529,7 +533,7 @@
 
         if (result != null)
         {
-            objCurrentUser = (DTOUser)result;
+            objRequester = (DTOUser)result;
             ShowManualUser = false;
             StateHasChanged();
         }
@@ -543,6 +547,10 @@
         NewTask.Priority = "Normal";
         NewTask.Status = "New";
         NewTask.AssignedRoleId = "0";
+
+        // The next ticket is for the person who is signed in, not for the last customer
+        objRequester = objCurrentUser;
+        ShowManualUser = !CurrentUser.Identity.IsAuthenticated;
 
         await fileReaderService.CreateReference(inputElement).ClearValue();
 

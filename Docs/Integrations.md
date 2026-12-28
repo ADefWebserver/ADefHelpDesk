@@ -50,6 +50,7 @@ Good to know:
 - A token is valid for one hour. When a call answers 401, get a new one.
 - `CreateTask`, `UpdateTask` and `CreateUpdateTaskDetail` take form data, not JSON, because they can carry a file. One file fits in each call.
 - In the API, a ticket is called a **task**, and a comment or work item is a **task detail**.
+- `GetTask` returns `estimatedStart` and `estimatedCompletion` with their time. `SearchTasks` returns only their date.
 - Send `sendEmails` as `false` with `CreateTask` to create a ticket without sending emails.
 
 ## Articles

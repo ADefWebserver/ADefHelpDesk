@@ -330,8 +330,8 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
         public Task<string> DiscardDraft(int draftId, string rowVersion) =>
             _mcp.RunAsync("discard_draft", McpNeed.Staff, async actor =>
             {
-                await _staff.DiscardDraftAsync(actor, draftId, Convert.FromBase64String(rowVersion));
-                return new { ok = true };
+                bool ok = await _staff.DiscardDraftAsync(actor, draftId, Convert.FromBase64String(rowVersion));
+                return new { ok, message = ok ? null : "Not discarded: someone else changed, sent or discarded this draft." };
             });
 
         [McpServerTool(Name = "suggest_reply", ReadOnly = true), Description("Ask the AI to suggest a reply to a customer's comment. Returns nothing when suggestions are off for the ticket's role.")]
@@ -401,8 +401,8 @@ namespace ADefHelpDeskWebApp.NextGen.Mcp
         public Task<string> KbRejectProposal(int proposalId) =>
             _mcp.RunAsync("kb_reject_proposal", McpNeed.KbApprover, async actor =>
             {
-                await _kb.RejectAsync(actor, proposalId);
-                return new { ok = true };
+                bool ok = await _kb.RejectAsync(actor, proposalId);
+                return new { ok, message = ok ? null : "This proposal was already decided." };
             });
 
         [McpServerTool(Name = "kb_restore"), Description("Restore an old version of a page as its newest version.")]

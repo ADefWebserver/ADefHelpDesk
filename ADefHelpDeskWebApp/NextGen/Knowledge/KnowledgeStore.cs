@@ -64,7 +64,8 @@ namespace ADefHelpDeskWebApp.NextGen.Knowledge
         Task<KbSaveResult> DeleteAsync(HelpDeskActor actor, int pageId, byte[] expectedRowVer, CancellationToken ct = default);
         Task<int> ProposeAsync(HelpDeskActor actor, KbProposalDraft draft, CancellationToken ct = default);
         Task<KbSaveResult> ApplyAsync(HelpDeskActor actor, int proposalId, KbEdit? edited, CancellationToken ct = default);
-        Task RejectAsync(HelpDeskActor actor, int proposalId, CancellationToken ct = default);
+        /// <summary>False when the proposal was already applied, rejected or stale.</summary>
+        Task<bool> RejectAsync(HelpDeskActor actor, int proposalId, CancellationToken ct = default);
         Task<IReadOnlyList<KbProposalView>> ListProposalsAsync(HelpDeskActor actor, string state, CancellationToken ct = default);
         Task<IReadOnlyList<KbVersion>> ListVersionsAsync(HelpDeskActor actor, int pageId, CancellationToken ct = default);
         Task<KbSaveResult> RestoreAsync(HelpDeskActor actor, int pageId, int versionNumber, byte[] expectedRowVer, CancellationToken ct = default);
@@ -618,7 +619,7 @@ namespace ADefHelpDeskWebApp.NextGen.Knowledge
             return result;
         }
 
-        public async Task RejectAsync(HelpDeskActor actor, int proposalId, CancellationToken ct = default)
+        public async Task<bool> RejectAsync(HelpDeskActor actor, int proposalId, CancellationToken ct = default)
         {
             if (!await CanApproveAsync(actor, ct))
             {
@@ -626,14 +627,11 @@ namespace ADefHelpDeskWebApp.NextGen.Knowledge
             }
 
             await using var context = await _db.CreateDbContextAsync(ct);
-            var proposal = await context.AdefHelpDeskKbProposal.FirstOrDefaultAsync(x => x.ProposalId == proposalId && x.State == KbProposalState.Pending, ct);
-
-            if (proposal != null)
-            {
-                proposal.State = KbProposalState.Rejected;
-                proposal.DecidedByUserId = actor.UserId;
-                await context.SaveChangesAsync(ct);
-            }
+            return await context.AdefHelpDeskKbProposal
+                .Where(x => x.ProposalId == proposalId && x.State == KbProposalState.Pending)
+                .ExecuteUpdateAsync(x => x
+                    .SetProperty(p => p.State, KbProposalState.Rejected)
+                    .SetProperty(p => p.DecidedByUserId, actor.UserId), ct) > 0;
         }
 
         private static string Cut(string value, int max) => value.Length <= max ? value : value.Substring(0, max);

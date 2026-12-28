@@ -100,8 +100,15 @@
 
 	async Task RefreshGrid(string paramSearch)
 	{
+		if (SearchString == paramSearch)
+		{
+			await grid.Reload();
+			return;
+		}
+
+		// A new search starts at its first page
 		SearchString = paramSearch;
-		await grid.Reload();
+		await grid.FirstPage(true);
 	}
 
 	void LoadData(LoadDataArgs args)
@@ -113,7 +120,7 @@
 				new SearchParameters() { 
 					searchString = SearchString, 
 					rowsPerPage = args.Top.Value, 
-					pageNumber = args.Skip.Value 
+					pageNumber = TicketFormRules.ZeroBasedPage(args.Skip.Value, args.Top.Value) 
 				});
 
 			count = _userSearchResult.totalRows;

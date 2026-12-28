@@ -368,7 +368,7 @@
                 {
                     @* Tickets that started as a conversation with the AI *@
                     <RadzenTabsItem Text="AI">
-                        <ADefHelpDeskWebApp.Pages.NextGen.TicketAiPanel TaskId="@SelectedTaskForm.TaskId" />
+                        <ADefHelpDeskWebApp.Pages.NextGen.TicketAiPanel TaskId="@SelectedTaskForm.TaskId" AnswerSent="@RefreshAfterChangeElsewhere" />
                     </RadzenTabsItem>
                 }
                 @if (IsAdmin == true)
@@ -567,6 +567,16 @@
                     // Get full Task Details
                     var objDTOTaskDetail = await _TaskController.RetrieveTaskDetail(paramDTOTaskDetail, strDefaultConnection);
 
+                    if (objDTOTaskDetail.detailId == -1)
+                    {
+                        // Opening it would make a new comment on Save
+                        showWaitGraphic = false;
+                        RefreshAfterChangeElsewhere();
+                        Message = "This comment was deleted by someone else.";
+                        await DisplayMessageDialog();
+                        return;
+                    }
+
                     if (paramDTOTaskDetail.contentType.ToLower() == "eml")
                     {
                         showWaitGraphic = false;
@@ -750,6 +760,36 @@
         SelectedTaskForm = ConvertDTOTaskToDTOTaskForm(SelectedTask);
         TaskDetailsComments = SelectedTaskForm.colDTOTaskDetail.Where(x => x.detailType != "Work").ToList();
         TaskDetailsWork = SelectedTaskForm.colDTOTaskDetail.Where(x => x.detailType == "Work").ToList();
+        StateHasChanged();
+    }
+
+    // The ticket was changed outside this form: by an answer sent from the AI tab, or by someone else.
+    // Shows the new comments, status and role, and keeps everything else that was typed but not saved.
+    private void RefreshAfterChangeElsewhere()
+    {
+        var Latest = _TaskController.RetrieveTask(SelectedTask, CurrentUser.Identity.Name ?? "", CurrentUser.Identity.IsAuthenticated);
+
+        if ((Latest.taskId ?? -1) == -1)
+        {
+            return;
+        }
+
+        if (Latest.status != SelectedTask.status)
+        {
+            SelectedTaskForm.Status = Latest.status;
+            SelectedTask.status = Latest.status;
+        }
+
+        if (Latest.assignedRoleId != SelectedTask.assignedRoleId)
+        {
+            SelectedTaskForm.AssignedRoleId = Latest.assignedRoleId?.ToString() ?? "";
+            SelectedTask.assignedRoleId = Latest.assignedRoleId;
+        }
+
+        SelectedTask.colDTOTaskDetail = Latest.colDTOTaskDetail;
+        SelectedTaskForm.colDTOTaskDetail = Latest.colDTOTaskDetail;
+        TaskDetailsComments = Latest.colDTOTaskDetail.Where(x => x.detailType != "Work").ToList();
+        TaskDetailsWork = Latest.colDTOTaskDetail.Where(x => x.detailType == "Work").ToList();
         StateHasChanged();
     }
 

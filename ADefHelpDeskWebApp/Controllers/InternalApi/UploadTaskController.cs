@@ -1245,7 +1245,11 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                         objAdefHelpDeskTaskDetails.StopTime = Utility.CastToDate(paramAdefHelpDeskTaskDetails.stopTime);
                                     }
 
-                                    objAdefHelpDeskTaskDetails.DetailType = paramAdefHelpDeskTaskDetails.detailType;
+                                    // A private message between staff and the AI always stays private
+                                    if (objAdefHelpDeskTaskDetails.DetailType != ADefHelpDeskWebApp.NextGen.DetailTypes.AiStaff)
+                                    {
+                                        objAdefHelpDeskTaskDetails.DetailType = paramAdefHelpDeskTaskDetails.detailType;
+                                    }
 
                                     #region File Update *******************
                                     var objAttachment = (from Attachments in context.AdefHelpDeskAttachments
