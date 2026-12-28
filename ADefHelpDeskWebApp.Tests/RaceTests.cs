@@ -313,7 +313,7 @@ public class RaceTests(SqlServerFixture sql)
     {
         var h = await NewAsync();
         var admin = await h.Actor(h.Admin);
-        var service = new NextGenAdminService(h.Settings, new NextGenReadiness(h.Settings, h.Factory, h.TableStore, h.Config), h.Clients, h.Kb, h.Config);
+        var service = new NextGenAdminService(h.Settings, new NextGenReadiness(h.Settings, h.Factory, h.TableStore, h.Config), h.Clients, h.Kb, h.Config, new AiModelCatalog());
 
         // Read from the database, as another server would
         async Task<NextGenOptions> StoredAsync() => await new NextGenSettings(h.Config).GetAsync();
@@ -356,6 +356,35 @@ public class RaceTests(SqlServerFixture sql)
         // Customers kept the mode and the working model all along
         Assert.NotEmpty(duringTest);
         Assert.All(duringTest, x => Assert.Equal((true, "test-model"), x));
+    }
+
+    [Fact]
+    public async Task The_saved_key_only_goes_to_the_connection_it_was_saved_for()
+    {
+        var h = await NewAsync();
+        var admin = await h.Actor(h.Admin);
+        var provider = new AiModelCatalogTests.Provider();
+        var service = new NextGenAdminService(h.Settings, new NextGenReadiness(h.Settings, h.Factory, h.TableStore, h.Config), h.Clients, h.Kb, h.Config, new AiModelCatalog(provider));
+
+        var model = await service.GetAsync(admin);
+        Assert.Equal(new[] { "model-a" }, (await service.ListModelsAsync(admin, model, false)).Models);
+        Assert.Equal("Bearer test-key", provider.Requests.Single().Headers.GetValues("Authorization").Single());
+
+        // Another endpoint, or another provider: the key must be typed
+        model.AiEndpoint = "https://other.example.test";
+        Assert.Contains("Enter the API key", (await service.ListModelsAsync(admin, model, false)).Message);
+        model.AiEndpoint = "";
+        model.AiProvider = AiOptions.Anthropic;
+        Assert.Contains("Enter the API key", (await service.ListModelsAsync(admin, model, false)).Message);
+        Assert.Single(provider.Requests);
+
+        model.NewAiApiKey = "typed-key";
+        Assert.NotEmpty((await service.ListModelsAsync(admin, model, false)).Models);
+        Assert.Equal("typed-key", provider.Requests.Last().Headers.GetValues("x-api-key").Single());
+
+        // Nobody else can use it
+        var staff = await h.Actor(h.StaffUser);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => service.ListModelsAsync(staff, model, false));
     }
 
     // ---- Attachments -------------------------------------------------------------

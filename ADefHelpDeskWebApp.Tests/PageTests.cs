@@ -228,6 +228,7 @@ public class PageTests(SqlServerFixture sql)
         Assert.Contains("Next Generation App mode", settings);
         Assert.Contains("Before it can be turned on", settings);
         Assert.Contains("A key is set. Type to replace it.", settings);
+        Assert.Contains("Help with the site address", settings);
         Assert.DoesNotContain("test-key", settings);   // the AI key never reaches the browser
 
         Assert.Contains("Catch-all", await site.PageAsync(admin, "/userassignmentroles"));

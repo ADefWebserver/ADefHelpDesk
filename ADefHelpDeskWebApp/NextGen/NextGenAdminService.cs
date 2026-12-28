@@ -52,14 +52,16 @@ namespace ADefHelpDeskWebApp.NextGen
         private readonly IAiClientProvider _clients;
         private readonly IKnowledgeStore _kb;
         private readonly IConfiguration _config;
+        private readonly AiModelCatalog _models;
 
-        public NextGenAdminService(NextGenSettings settings, NextGenReadiness readiness, IAiClientProvider clients, IKnowledgeStore kb, IConfiguration config)
+        public NextGenAdminService(NextGenSettings settings, NextGenReadiness readiness, IAiClientProvider clients, IKnowledgeStore kb, IConfiguration config, AiModelCatalog models)
         {
             _settings = settings;
             _readiness = readiness;
             _clients = clients;
             _kb = kb;
             _config = config;
+            _models = models;
         }
 
         private static void RequireSuperUser(HelpDeskActor actor)
@@ -186,6 +188,34 @@ namespace ADefHelpDeskWebApp.NextGen
 
             await _settings.SetAsync(NextGenSettings.Enabled, "True", ct);
             return new AdminResult(true, "Saved. Next Generation App mode is on.", checks);
+        }
+
+        /// <summary>
+        /// The models that the connection typed on the settings page can use. The saved key only goes to
+        /// the provider and endpoint it was saved for; for any other, the key must be typed again.
+        /// </summary>
+        public async Task<AiModelList> ListModelsAsync(HelpDeskActor actor, NextGenSettingsModel model, bool refresh, CancellationToken ct = default)
+        {
+            RequireSuperUser(actor);
+            var saved = await _settings.GetAsync(ct);
+
+            string provider = model.AiProvider ?? "";
+            string endpoint = (model.AiEndpoint ?? "").Trim();
+            string key = saved.AiKeyFromConfiguration ? "" : (model.NewAiApiKey ?? "").Trim();
+
+            if (key.Length == 0 && !string.IsNullOrEmpty(saved.Ai.ApiKey))
+            {
+                if (provider != saved.Ai.Provider || (provider != AiOptions.Anthropic && endpoint != saved.Ai.Endpoint))
+                {
+                    return new AiModelList(Array.Empty<string>(), saved.AiKeyFromConfiguration
+                        ? "Save to list the models of this connection."
+                        : "Enter the API key for this connection to list its models.");
+                }
+
+                key = saved.Ai.ApiKey;
+            }
+
+            return await _models.ListAsync(provider, endpoint, key, refresh, ct);
         }
 
         /// <summary>Tests the saved AI connection and, when it passes, remembers its fingerprint.</summary>

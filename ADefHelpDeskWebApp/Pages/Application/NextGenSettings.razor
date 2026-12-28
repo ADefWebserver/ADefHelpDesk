@@ -4,6 +4,8 @@
 @inject NextGenAdminService _Admin
 @inject IActorResolver _ActorResolver
 @inject NotificationService NotificationService
+@inject NavigationManager _Navigation
+@implements IDisposable
 
 @if (Actor == null || !Actor.IsSuperUser)
 {
@@ -46,6 +48,35 @@ else if (Model != null)
                         <span class="dx-mark @(item.Ok ? "" : "dx-mark-bad")" aria-hidden="true">@(item.Ok ? "✓" : "✕")</span>
                         <div class="dx-check-text">
                             <strong>@CheckTitle(item.Key)</strong><span class="dx-sr">: @(item.Ok ? "ready" : "not ready")</span>
+                            @if (item.Key == "SiteAddress")
+                            {
+                                <span class="dx-hint-wrap" @onkeydown="BubbleKey">
+                                    <button type="button" class="dx-hint-btn" aria-label="Help with the site address" aria-expanded="@(SiteHelp ? "true" : "false")" @onclick="() => SiteHelp = !SiteHelp">?</button>
+                                    @if (SiteHelp)
+                                    {
+                                        <span class="dx-hint-back" @onclick="() => SiteHelp = false"></span>
+                                        <div class="dx-hint" role="group" aria-label="How to set the site address">
+                                            <p><strong>What is it?</strong> The address your customers type to open this help desk, such as <em>https://help.example.com</em>. Links in emails start with it.</p>
+                                            <ol>
+                                                <li>Fill in <strong>Site address</strong>, under <strong>Limits</strong> on this page. It must start with https://</li>
+                                                <li>Select <strong>Save</strong> at the bottom of the page.</li>
+                                            </ol>
+                                            @if (CanUseThisAddress)
+                                            {
+                                                <p>You opened this page at <strong>@ThisAddress</strong>. @(new Uri(ThisAddress).Host.EndsWith("localhost", StringComparison.OrdinalIgnoreCase) || new Uri(ThisAddress).IsLoopback ? "It only works on this computer, so use it only to try things out." : "Use it if your customers open the same address.")</p>
+                                            }
+                                            <div class="dx-row" style="gap: 8px">
+                                                @if (CanUseThisAddress)
+                                                {
+                                                    <button type="button" class="dx-btn dx-btn-small dx-btn-blue" @onclick="() => GoToSiteAddress(true)">Fill in this address</button>
+                                                }
+                                                <button type="button" class="dx-btn dx-btn-small" @onclick="() => GoToSiteAddress(false)">Go to the box</button>
+                                                <button type="button" class="dx-btn dx-btn-small" @onclick="() => SiteHelp = false">Close</button>
+                                            </div>
+                                        </div>
+                                    }
+                                </span>
+                            }
                             <div class="dx-small" style="font-size: 14px">@item.Message</div>
                         </div>
                         @if (item.Key == "Ai")
@@ -68,7 +99,7 @@ else if (Model != null)
         <div class="dx-grid">
             <div class="dx-field">
                 <label for="ng-provider">Provider</label>
-                <select id="ng-provider" class="dx-select" @bind="Model.AiProvider">
+                <select id="ng-provider" class="dx-select" @bind="Model.AiProvider" @bind:after="ProviderChanged">
                     <option value="">Choose a provider</option>
                     @foreach (var provider in Providers)
                     {
@@ -78,14 +109,46 @@ else if (Model != null)
             </div>
             <div class="dx-field">
                 <label for="ng-model">@(Model.AiProvider == AiOptions.AzureOpenAI ? "Deployment name" : "Model")</label>
-                <input id="ng-model" class="dx-input" @bind="Model.AiModel" placeholder="@ModelHint" />
+                <div class="dx-row" style="flex-wrap: nowrap; gap: 8px">
+                    @if (Models.Count > 0 && !TypeModel)
+                    {
+                        <select id="ng-model" class="dx-select" value="@Model.AiModel" @onchange="ModelChosen" aria-describedby="ng-model-help">
+                            @if (string.IsNullOrEmpty(Model.AiModel))
+                            {
+                                <option value="">Choose a model</option>
+                            }
+                            else if (!Models.Contains(Model.AiModel))
+                            {
+                                <option value="@Model.AiModel">@Model.AiModel (not in the list)</option>
+                            }
+                            @foreach (var name in Models)
+                            {
+                                <option @key="name" value="@name">@name</option>
+                            }
+                            <option value="@OtherModel">Type another name...</option>
+                        </select>
+                    }
+                    else
+                    {
+                        <input id="ng-model" class="dx-input" @bind="Model.AiModel" placeholder="@ModelHint" autocomplete="off" spellcheck="false" aria-describedby="ng-model-help" />
+                    }
+                    <button type="button" class="dx-btn" title="Reload the list" aria-label="Reload the list of models" disabled="@(LoadingModels || string.IsNullOrEmpty(Model.AiProvider))" @onclick="() => LoadModels(true)">&#x21bb;</button>
+                </div>
+                @if (!string.IsNullOrEmpty(Model.AiProvider))
+                {
+                    <span id="ng-model-help" class="dx-help" role="status">@ModelStatus</span>
+                }
+                @if (Models.Count > 0 && TypeModel)
+                {
+                    <div><button type="button" class="dx-btn dx-btn-small" @onclick="() => TypeModel = false">Choose from the list</button></div>
+                }
             </div>
         </div>
         @if (Model.AiProvider == AiOptions.AzureOpenAI || Model.AiProvider == AiOptions.OpenAI)
         {
             <div class="dx-field" style="margin-top: 14px">
                 <label for="ng-endpoint">@(Model.AiProvider == AiOptions.AzureOpenAI ? "Endpoint" : "Endpoint (optional)")</label>
-                <input id="ng-endpoint" class="dx-input" @bind="Model.AiEndpoint" placeholder="@(Model.AiProvider == AiOptions.AzureOpenAI ? "https://your-resource.openai.azure.com" : "Leave empty for OpenAI")" />
+                <input id="ng-endpoint" class="dx-input" @bind="Model.AiEndpoint" @bind:after="() => LoadModels()" placeholder="@(Model.AiProvider == AiOptions.AzureOpenAI ? "https://your-resource.openai.azure.com" : "Leave empty for OpenAI")" />
                 @if (Model.AiProvider == AiOptions.OpenAI)
                 {
                     <span class="dx-help">Only for another service that speaks the OpenAI API. Enter its https address.</span>
@@ -100,7 +163,7 @@ else if (Model != null)
             }
             else
             {
-                <input id="ng-key" class="dx-input" type="password" autocomplete="off" @bind="Model.NewAiApiKey"
+                <input id="ng-key" class="dx-input" type="password" autocomplete="new-password" @bind="Model.NewAiApiKey" @bind:after="() => LoadModels()"
                        placeholder="@(Model.AiKeyIsSet ? "A key is set. Type to replace it." : "Enter the key")" />
                 <span class="dx-help">The key is never shown again after you save it.</span>
             }
@@ -156,8 +219,8 @@ else if (Model != null)
         </div>
         <div class="dx-field" style="margin-top: 14px">
             <label for="ng-site">Site address</label>
-            <input id="ng-site" class="dx-input" @bind="Model.PublicBaseUrl" placeholder="https://help.example.com" />
-            <span class="dx-help">Used for links in emails.</span>
+            <input id="ng-site" class="dx-input" @ref="SiteBox" @bind="Model.PublicBaseUrl" placeholder="https://help.example.com" />
+            <span class="dx-help">The address your customers type to open this help desk. Used for links in emails.</span>
         </div>
         <p class="dx-muted" style="margin: 14px 0 0">Always applied: @NextGenLimits.MaxOpenTickets open tickets, @NextGenLimits.MaxMessageChars.ToString("N0") characters per message, @NextGenLimits.MaxTurns replies per conversation.</p>
     </section>
@@ -211,6 +274,16 @@ else if (Model != null)
     string Message = "";
     bool MessageOk = true;
 
+    const string OtherModel = "(other)";   // no model has this name
+    IReadOnlyList<string> Models = Array.Empty<string>();
+    string ModelsMessage = "";
+    bool LoadingModels = false;
+    bool ModelsAsked = false;
+    bool TypeModel = false;
+    string SavedProvider = "";
+    string SavedModel = "";
+    CancellationTokenSource ModelsLoad;
+
     record Choice(string Text, string Value);
 
     List<Choice> Providers = new()
@@ -222,6 +295,33 @@ else if (Model != null)
     {
         new("Off", "Off"), new("For every ticket", "All"), new("Only for roles that allow it", "Roles"),
     };
+
+    bool SiteHelp = false;
+    ElementReference SiteBox;
+
+    string ThisAddress => _Navigation.BaseUri.TrimEnd('/');
+    bool CanUseThisAddress => ADefHelpDeskWebApp.NextGen.NextGenSettings.IsValidPublicBaseUrl(ThisAddress);
+
+    void BubbleKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape")
+        {
+            SiteHelp = false;
+        }
+    }
+
+    /// <summary>Closes the help and moves to the box. Nothing is saved until Save is selected.</summary>
+    async Task GoToSiteAddress(bool fillIn)
+    {
+        SiteHelp = false;
+
+        if (fillIn)
+        {
+            Model.PublicBaseUrl = ThisAddress;
+        }
+
+        await SiteBox.FocusAsync();
+    }
 
     int ChecksLeft => Checks == null ? 1 : Checks.Count(x => !x.Ok);
 
@@ -260,8 +360,103 @@ else if (Model != null)
         if (Actor != null && Actor.IsSuperUser)
         {
             Model = await _Admin.GetAsync(Actor);
+            RememberSaved(Model);
             Checks = await _Admin.CheckAsync(Actor);
         }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Not while the page is prerendered: the provider must not hold up the page
+        if (Model != null && !ModelsAsked)
+        {
+            ModelsAsked = true;
+            await LoadModels();
+        }
+    }
+
+    public void Dispose() => ModelsLoad?.Cancel();
+
+    void RememberSaved(NextGenSettingsModel saved)
+    {
+        SavedProvider = saved.AiProvider;
+        SavedModel = saved.AiModel;
+    }
+
+    string ModelStatus
+    {
+        get
+        {
+            bool azure = Model.AiProvider == AiOptions.AzureOpenAI;
+
+            if (LoadingModels)
+            {
+                return azure ? "Loading the deployments..." : "Loading the models...";
+            }
+
+            return Models.Count > 0
+                ? $"{Models.Count} {(azure ? "deployments" : "models")} available."
+                : $"{ModelsMessage} You can also type the name.".Trim();
+        }
+    }
+
+    async Task ProviderChanged()
+    {
+        // A model belongs to its provider
+        Model.AiModel = Model.AiProvider == SavedProvider ? SavedModel : "";
+        Models = Array.Empty<string>();
+        await LoadModels();
+    }
+
+    void ModelChosen(ChangeEventArgs e)
+    {
+        string chosen = e.Value?.ToString() ?? "";
+
+        if (chosen == OtherModel)
+        {
+            TypeModel = true;
+            return;
+        }
+
+        Model.AiModel = chosen;
+    }
+
+    /// <summary>A newer load replaces an older one that is still running.</summary>
+    async Task LoadModels(bool refresh = false)
+    {
+        ModelsLoad?.Cancel();
+        var load = ModelsLoad = new CancellationTokenSource();
+        TypeModel = false;
+
+        if (string.IsNullOrEmpty(Model.AiProvider))
+        {
+            Models = Array.Empty<string>();
+            LoadingModels = false;
+            return;
+        }
+
+        LoadingModels = true;
+        StateHasChanged();
+
+        try
+        {
+            var list = await _Admin.ListModelsAsync(Actor, Model, refresh, load.Token);
+
+            if (load.IsCancellationRequested)
+            {
+                return;
+            }
+
+            Models = list.Models;
+            ModelsMessage = list.Message;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        LoadingModels = false;
+        StateHasChanged();
     }
 
     async Task Save()
@@ -269,9 +464,11 @@ else if (Model != null)
         Busy = true;
         var result = await _Admin.SaveAsync(Actor, Model);
         Model = await _Admin.GetAsync(Actor);
+        RememberSaved(Model);
         Checks = result.Readiness ?? await _Admin.CheckAsync(Actor);
         Show(result);
         Busy = false;
+        await LoadModels();
     }
 
     async Task Test()
@@ -286,6 +483,7 @@ else if (Model != null)
         var saved = await _Admin.GetAsync(Actor);
         Model.Enabled = saved.Enabled;
         Model.AiTested = saved.AiTested;
+        RememberSaved(saved);
         Model.AiKeyIsSet = saved.AiKeyIsSet;
 
         if (MessageOk)

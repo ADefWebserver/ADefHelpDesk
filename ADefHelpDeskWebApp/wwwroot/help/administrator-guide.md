@@ -232,9 +232,9 @@ Open **Administration**, then **Next Generation App**. The list at the top shows
 
 ![The Next Generation App page with every check passed](https://adefhelpdesk.com/uploads/help6/admin-ai-settings.png)
 
-1. Choose a **Provider** and **Model**, enter the **API key**, and select **Save**. For another service that speaks the OpenAI API, choose OpenAI and fill in **Endpoint**.
+1. Choose a **Provider** and enter the **API key**. For another service that speaks the OpenAI API, choose OpenAI and fill in **Endpoint**. Then choose a **Model** from the list, which comes from the provider, and select **Save**. If the list does not load or your model is not in it, type its name.
 2. Select **Test connection**. A connection that passes is saved. While the assistant is on, use this to try another model: customers keep the current one until the new one passes.
-3. Fill in **Site address** and complete the other checks.
+3. Fill in **Site address**, the address your customers type to open this help desk, and select **Save**. The **?** beside the check explains it and takes you to the box. Then complete the other checks.
 4. Add **Customer** pages to the knowledgebase.
 5. Select **Turn on**. The home page now asks customers **How can we help you today?**
 

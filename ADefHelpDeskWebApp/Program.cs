@@ -273,6 +273,7 @@ namespace ADefHelpDeskWebApp
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.IAiClientProvider, ADefHelpDeskWebApp.NextGen.Ai.AiClientProvider>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Knowledge.IKnowledgeStore, ADefHelpDeskWebApp.NextGen.Knowledge.KnowledgeStore>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.AiLogWriter>();
+            builder.Services.AddSingleton(_ => new ADefHelpDeskWebApp.NextGen.Ai.AiModelCatalog());
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.NextGenAdminService>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.RoleConflictService>();
             builder.Services.AddSingleton<ADefHelpDeskWebApp.NextGen.Ai.ISupportAgent, ADefHelpDeskWebApp.NextGen.Ai.SupportAgent>();

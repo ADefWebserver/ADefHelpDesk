@@ -105,6 +105,18 @@ h1, h2, h3, h4 { font-family: var(--dx-display); font-weight: 700; color: var(--
 .dx-input[readonly], .dx-input:disabled, .dx-select:disabled { background: #E9EDF0; }
 .dx-mono { font-family: Consolas, 'Courier New', monospace; font-size: 14px; }
 .dx-help { font-size: 13px; color: var(--dx-muted); }
+
+/* A help bubble that opens from a small question mark */
+.dx-hint-wrap { position: relative; display: inline-block; margin-left: 6px; }
+.dx-hint-btn { width: 24px; height: 24px; padding: 0; border: 1px solid var(--dx-blue); border-radius: 50%; background: #fff; color: var(--dx-blue); font: 700 14px/1 var(--dx-font); cursor: pointer; }
+.dx-hint-btn:hover, .dx-hint-btn[aria-expanded="true"] { background: var(--dx-blue); color: #fff; }
+.dx-hint-back { position: fixed; inset: 0; z-index: 40; }
+.dx-hint { position: absolute; z-index: 41; top: calc(100% + 10px); left: -20px; width: 400px; max-width: calc(100vw - 90px); box-sizing: border-box; padding: 16px 18px; border: 1px solid var(--dx-border-strong); border-radius: 8px; background: #fff; box-shadow: 0 8px 24px rgba(29, 33, 38, .18); font-size: 14px; }
+.dx-hint::before { content: ""; position: absolute; top: -7px; left: 25px; width: 12px; height: 12px; background: #fff; border: 1px solid var(--dx-border-strong); border-width: 1px 0 0 1px; transform: rotate(45deg); }
+.dx-hint p { margin: 0 0 10px; overflow-wrap: anywhere; }
+.dx-hint ol { margin: 0 0 10px; padding-left: 20px; }
+.dx-checks .dx-hint li { display: list-item; list-style: decimal; margin: 0 0 4px; padding: 0; border: 0; }
+@media (max-width: 600px) { .dx-hint { position: fixed; top: auto; bottom: 16px; left: 16px; right: 16px; width: auto; max-width: none; } .dx-hint::before { display: none; } }
 .dx-check { display: inline-flex; gap: 10px; align-items: center; min-height: 32px; }
 .dx-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--dx-ink); }
 .dx-switch-row { display: flex; gap: 14px; align-items: flex-start; }
