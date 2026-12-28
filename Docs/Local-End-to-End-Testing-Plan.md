@@ -4,7 +4,7 @@ An AI agent tests the whole help desk on a developer's computer: it creates user
 
 | | |
 |---|---|
-| Status | Planned. Nothing in this document is built unless the text says it exists. |
+| Status | The bugs of section 9 are fixed (tasks 7 to 14). The test site, the endpoint and the playbook are not built yet. Two runs were done on 2026-12-28 without them, on a temporary site. |
 | Applies to | ADefHelpDesk 6 (`06.00.00`), .NET 11, Aspire 17 |
 | Reader | A developer or an AI agent who has not seen the discussion behind it |
 | Notation | A claim about existing code links to the file that shows it, or is marked **(assumed)** |
@@ -22,7 +22,7 @@ Three things get built, then two scenario sets are run.
 | **O**: the old way | Many customers create tickets with the form; many administrators triage, answer and collide with each other |
 | **N**: the new way | Many customers ask the AI; many administrators answer through the AI tab, approve emails and teach the knowledgebase |
 
-Reading the code for this plan confirmed 16 bugs that these scenarios touch. Each is fixed in this plan (section 9).
+Reading the code for this plan confirmed 16 bugs that these scenarios touch, and the first run found one more. All 17 are fixed (section 9).
 
 ## 2. Goals and non-goals
 
@@ -637,7 +637,7 @@ In order. Each is one pull request, except 6 and 15, which are runs.
   *Done when:* every scenario says who acts, on which ticket, what to click and what to check.
 - [ ] **6. First run (no pull request).** Sets O and N on the code as it is.
   *Done when:* the report shows, for each bug that has a scenario, whether it was reproduced, and unclear playbook steps are corrected. When a bug does not reproduce, read the code again. Remove it from section 9 only when the reading in this plan is shown to be wrong.
-- [x] **7. Customer data mix-ups.** BUG-02 and BUG-03. First, because they expose or mix data.
+- [x] **7. Customer data mix-ups.** BUG-02, BUG-03 and BUG-17. First, because they expose or mix data.
   *Done when:* the rule tests pass; O5 and O11 pass, and the BUG-02 check of N8.
 - [x] **8. Users.** BUG-08 and BUG-09.
   *Done when:* the tests pass; page 2 of both user lists is right; O14 passes.
@@ -675,5 +675,5 @@ Among tasks 7 to 14, only 9 needs another one (8). To avoid merge conflicts, do 
 
 1. **Last save wins (O9).** With several administrators, one can undo another's change to the description, priority, dates or tags without noticing. Should a later plan add conflict detection to these fields?
 2. **Fixed accounts on a hosted site.** If a hosted site is ever set to the Development environment, today's code creates a Super Administrator whose password is in this public repository. Should `DevTestAccounts:Enabled` move out of `appsettings.Development.json` into the AppHost, so that only a local Aspire run creates them?
-3. **AI provider and model.** Which values go into `TestSiteAi`, and is 60 turns a run an acceptable cost? This must be answered before set N can run.
+3. **AI provider and model.** Which values go into `TestSiteAi`, and is 60 turns a run an acceptable cost? The two runs on the temporary site used `gemini-3.5-flash-lite` and about 15 to 17 turns each.
 4. **AI wording for customers in distress or in other languages** is not tested here. Is that wanted later?

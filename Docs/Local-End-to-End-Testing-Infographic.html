@@ -64,20 +64,21 @@ ul,ol{margin:0;padding:0;list-style:none}
 .gates b{display:block;font-size:15px}
 .gates li:not(:last-child):after{content:"\203A";position:absolute;right:-16px;top:26px;font-size:24px;color:#555}
 /* tasks */
-.tk li{display:grid;grid-template-columns:30px 1fr;gap:8px;padding:8px 14px;border-top:1px solid #e4e8eb;font-size:15px}
+.tk li{display:grid;grid-template-columns:30px 1fr auto;gap:8px;padding:8px 14px;border-top:1px solid #e4e8eb;font-size:15px}
 .tk{border:1px solid #cfd6dc;border-radius:8px;overflow:hidden}
 .tk h3{background:#1f2d3a;color:#fff;padding:10px 16px;font-size:17px}
+.tk .ok{font-style:normal;font-size:13px;font-weight:600;color:#1a7f37}
 .tk .run{background:#e8f5ea}
 .q li{padding:6px 0 6px 28px;position:relative}
 .q li:before{content:"?";position:absolute;left:4px;font-weight:700;color:#1b5fae}
 .y2 li{padding:6px 0 6px 28px;position:relative}
-.y2 li:before{content:"\2713";position:absolute;left:2px;color:#006c10;font-weight:700}
+.y2 li:before{content:"\2610";position:absolute;left:2px;color:#444}
 footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;font-size:14px}
 </style></head><body><main>
 
 <h1>Testing the help desk end to end, locally</h1>
-<p class="sub">ADefHelpDesk 6. Plan of 28 December 2026, not built yet</p>
-<p class="lead">An AI agent creates users, signs in as all of them at once in a real browser, and works through tickets <strong>the old way</strong> (forms) and <strong>the new way</strong> (AI chat). Reading the code for the plan confirmed <strong>16 bugs</strong>, which the plan also fixes.</p>
+<p class="sub">ADefHelpDesk 6. Plan of 28 December 2026. The bugs are fixed; the test site, user endpoint and playbook are not built yet</p>
+<p class="lead">An AI agent creates users, signs in as all of them at once in a real browser, and works through tickets <strong>the old way</strong> (forms) and <strong>the new way</strong> (AI chat). Reading the code confirmed 16 bugs and the first run found one more. <strong>All 17 are fixed.</strong></p>
 
 <h2>How it fits together</h2>
 <p class="sub">One switch starts a separate, empty copy of the help desk. Stopping it discards its database and its emails.</p>
@@ -144,7 +145,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
     <li><b>O8</b><span>Two administrators comment together</span><em></em></li>
     <li><b>O9</b><span>Two administrators change other fields</span><em class="k">Known limit</em></li>
     <li><b>O10</b><span>A comment is deleted, then edited</span><em>Bug 5</em></li>
-    <li><b>O11</b><span>Two customers tick tags at once</span><em>Bug 3</em></li>
+    <li><b>O11</b><span>Two customers tick tags at once</span><em>Bugs 3, 17</em></li>
     <li><b>O12</b><span>Staff create a ticket for a customer</span><em>Bugs 4, 8</em></li>
     <li><b>O13</b><span>Estimated times, unknown ticket number</span><em>Bugs 6, 7</em></li>
     <li><b>O14</b><span>Delete a user, create the same name</span><em>Bug 9</em></li>
@@ -166,8 +167,8 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
 </div>
 <div class="dark"><strong>The AI words its answers differently each time,</strong> so results look at the status, the source, the team and the number of emails, never at the wording. If the model twice takes another allowed path, the result is &ldquo;AI variance&rdquo;, not a failure.</div>
 
-<h2>16 bugs to fix</h2>
-<p class="sub">Confirmed by reading the code; not reproduced in a browser yet. Bugs 9, 11, 12 and 13 depend on timing, so an automated test proves them.</p>
+<h2>17 bugs, all fixed</h2>
+<p class="sub">What went wrong before the fixes. The first run showed 14 of them in a browser, and the second run passed. Bugs 11, 12 and 13 depend on timing, so automated tests prove them.</p>
 <div class="g3">
   <div class="bug"><h3>Shows or mixes up data</h3><ul>
     <li><b>2</b><span>Editing a hidden comment, or a private staff message to the AI, shows it to the customer</span></li>
@@ -190,6 +191,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
     <li><b>14</b><span>&ldquo;Latest version&rdquo;, but nothing is shown</span></li>
     <li><b>15</b><span>The ticket window is out of date after Send</span></li>
     <li><b>16</b><span>&ldquo;Rejected&rdquo;, although it was applied</span></li>
+    <li><b>17</b><span>New tags reach the form only after a restart</span></li>
   </ul></div>
 </div>
 
@@ -205,7 +207,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
 </ol>
 
 <h2>The work, in order</h2>
-<p class="sub">13 pull requests and 2 test runs.</p>
+<p class="sub">The eight fixes are done. The two runs so far used a temporary site, without the parts under Build.</p>
 <div class="g3">
   <div class="tk"><h3>Build</h3><ul>
     <li><b>1</b><span>Test site and mail catcher</span></li>
@@ -216,22 +218,22 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
     <li class="run"><b>6</b><span><strong>First run</strong> on the code as it is</span></li>
   </ul></div>
   <div class="tk"><h3>Fix the old way</h3><ul>
-    <li><b>7</b><span>Hidden comments and tags (2, 3)</span></li>
-    <li><b>8</b><span>User lists and deletion (8, 9)</span></li>
-    <li><b>9</b><span>New-ticket form (1, 4)</span></li>
-    <li><b>10</b><span>Opening tickets and comments (5, 6, 7)</span></li>
+    <li><b>7</b><span>Hidden comments and tags (2, 3, 17)</span><em class="ok">Done</em></li>
+    <li><b>8</b><span>User lists and deletion (8, 9)</span><em class="ok">Done</em></li>
+    <li><b>9</b><span>New-ticket form (1, 4)</span><em class="ok">Done</em></li>
+    <li><b>10</b><span>Opening tickets and comments (5, 6, 7)</span><em class="ok">Done</em></li>
   </ul></div>
   <div class="tk"><h3>Fix the new way, then prove it</h3><ul>
-    <li><b>11</b><span>Two administrators, one AI thread (11, 12)</span></li>
-    <li><b>12</b><span>Sending a draft (10, 13)</span></li>
-    <li><b>13</b><span>AI panel messages (14, 15)</span></li>
-    <li><b>14</b><span>Rejecting a help page (16)</span></li>
+    <li><b>11</b><span>Two administrators, one AI thread (11, 12)</span><em class="ok">Done</em></li>
+    <li><b>12</b><span>Sending a draft (10, 13)</span><em class="ok">Done</em></li>
+    <li><b>13</b><span>AI panel messages (14, 15)</span><em class="ok">Done</em></li>
+    <li><b>14</b><span>Rejecting a help page (16)</span><em class="ok">Done</em></li>
     <li class="run"><b>15</b><span><strong>Final run</strong> on a fresh site</span></li>
   </ul></div>
 </div>
 
 <h2>Done when, and still to decide</h2>
-<p class="sub">Checks for the finished work, and questions for the team.</p>
+<p class="sub">Checks for the finished work, all still open, and questions for the team.</p>
 <div class="g2">
   <div class="card"><h3>Done when</h3><ul class="y2">
     <li>A fresh agent runs both sets from the playbook alone</li>
@@ -241,11 +243,11 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
     <li>The developer's own tickets and users are unchanged</li>
   </ul></div>
   <div class="card"><h3>Still to decide</h3><ul class="q">
-    <li>Which AI provider and model? Needed before the new way can be tested</li>
+    <li>Which AI provider and model should the test site use, and is 60 turns a run acceptable?</li>
     <li>Should two administrators be warned when they overwrite each other's description, priority or dates?</li>
     <li>Should the three fixed test accounts exist only under Aspire? Today a hosted site set to Development would create them</li>
     <li>Test other languages and upset customers later?</li>
   </ul></div>
 </div>
-<footer>Source: Docs/Local-End-to-End-Testing-Plan.md. Separate addresses for each user were checked in a browser, without signing in. The rest is a plan.</footer>
+<footer>Source: Docs/Local-End-to-End-Testing-Plan.md. &ldquo;New&rdquo; marks parts that are not built yet.</footer>
 </main></body></html>
