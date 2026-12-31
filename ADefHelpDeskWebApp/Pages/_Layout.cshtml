@@ -10,14 +10,15 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="revised" content="Monday, July 1st, 2024, 5:00 pm" />
     <base href="/@(Config.GetValue<string>("AppBasePath"))" />
-    <link rel="stylesheet" href="css/bootstrap/bootstrap.min.css" />
-    <link rel="stylesheet" href="css/site.css" />
-    <link rel="stylesheet" href="ADefHelpDeskWebApp.styles.css" />
-    <link rel="stylesheet" href="_content/Radzen.Blazor/css/default.css">
+    @* The address changes with the file: after an upgrade a browser would otherwise go on using its old copies *@
+    <link rel="stylesheet" href="css/bootstrap/bootstrap.min.css" asp-append-version="true" />
+    <link rel="stylesheet" href="css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="ADefHelpDeskWebApp.styles.css" asp-append-version="true" />
+    <link rel="stylesheet" href="_content/Radzen.Blazor/css/default.css" asp-append-version="true">
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&family=Public+Sans:wght@400;500;600;700&display=swap" />
-    <link rel="stylesheet" href="css/nextgen.css" />
+    <link rel="stylesheet" href="css/nextgen.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" integrity="sha512-Kc323vGBEqzTmouAECnVceyQqyqdsSiqLQISBL29aUW4U/M7pSPA/gEUZQqv1cwx4OnYxTxve5UMg5GT6L4JJg==" crossorigin="anonymous" referrerpolicy="no-referrer" />
     <link rel="icon" type="image/x-icon" href="favicon.ico" />
     <component type="typeof(HeadOutlet)" render-mode="ServerPrerendered" />
@@ -36,11 +37,11 @@
         <a class="dismiss">🗙</a>
     </div>
 
-    <script src="_framework/blazor.server.js"></script>
-    <script src="_content/Radzen.Blazor/Radzen.Blazor.js"></script>
-    <script src="js/fileAttachments.js"></script>
-    <script src="js/nextgen.js"></script>
-    <script src="js/page-tools.js"></script>
-    <script src="js/webmcp-bridge.js"></script>
+    <script src="_framework/blazor.server.js" asp-append-version="true"></script>
+    <script src="_content/Radzen.Blazor/Radzen.Blazor.js" asp-append-version="true"></script>
+    <script src="js/fileAttachments.js" asp-append-version="true"></script>
+    <script src="js/nextgen.js" asp-append-version="true"></script>
+    <script src="js/page-tools.js" asp-append-version="true"></script>
+    <script src="js/webmcp-bridge.js" asp-append-version="true"></script>
 </body>
 </html>

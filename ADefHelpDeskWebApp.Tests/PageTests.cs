@@ -65,6 +65,18 @@ public class PageTests(SqlServerFixture sql)
         public ValueTask DisposeAsync() => Factory.DisposeAsync();
     }
 
+    [Fact]
+    public async Task The_addresses_of_styles_and_scripts_change_with_the_files()
+    {
+        await using var site = await StartAsync();
+        string html = await site.PageAsync(site.Factory.CreateClient(), "/");
+
+        var own = Regex.Matches(html, "<(?:link|script)[^>]*(?:href|src)=\"([^\"]+\\.(?:css|js)[^\"]*)\"").Select(x => x.Groups[1].Value).Where(x => !x.StartsWith("http")).ToList();
+
+        Assert.Contains(own, x => x.StartsWith("_content/Radzen.Blazor/css/default.css"));
+        Assert.All(own, x => Assert.Contains("?v=", x));
+    }
+
     private async Task<Site> StartAsync(bool enabled = true)
     {
         string db = await sql.CreateDatabaseAsync();
