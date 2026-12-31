@@ -71,7 +71,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
 </style></head><body><main>
 
 <h1>Moving the help desk to version 6 on Azure</h1>
-<p class="sub">ADefHelpDesk 6. Status on 31 December 2026: the live site is backed up, and a protected copy was upgraded to version 6 with every count equal. The copy passes the tests of both ticket modes, emails included. The fresh site passes the form tests without emails. The owner skipped its AI mode. Going back to version 5 took 11 minutes on the copy, and the second upgrade passed too. The live site has not changed</p>
+<p class="sub">ADefHelpDesk 6. Status on 31 December 2026: <strong>the live site runs version 6, with every count equal to its backup.</strong> Before that, a protected copy was upgraded in the same way. The copy passes the tests of both ticket modes, emails included. The fresh site passes the form tests without emails. The owner skipped its AI mode. Going back to version 5 took 11 minutes on the copy, and the second upgrade passed too. Still open: the short test on the live site and the clean-up</p>
 <p class="lead">An AI agent backs up the live site, <strong>rehearses the upgrade on a copy</strong>, installs a <strong>fresh site</strong> from the Deploy to Azure template, and tests both ticket modes on each. Only when everything passes is the live site upgraded.</p>
 
 <h2>Six stages</h2>
@@ -90,7 +90,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
 <p class="sub">Each one could cause lasting damage in a quick &ldquo;publish over the old site&rdquo;.</p>
 <div class="g3">
   <div class="fact"><h3>The upgrade cannot be undone</h3><p>Its last step deletes the SQL log tables. There is no code to go back.</p><p><strong>Answer:</strong> rehearse on a copy, and prove that the backup restores.</p></div>
-  <div class="fact"><h3>The database address is in a file</h3><p>Azure holds no connection string for the site. A plain deployment replaces the file that most likely has it.</p><p><strong>Answer:</strong> move it to App Service first.</p></div>
+  <div class="fact"><h3>The database address is in a file</h3><p>Azure held no connection string for the live site. A plain deployment replaces the file that has it.</p><p><strong>Answer:</strong> move it to App Service first.</p></div>
   <div class="fact"><h3>Email cannot be switched off</h3><p>The tests use the real mail server, and a copy of the database holds real addresses.</p><p><strong>Answer:</strong> replace every address before the copy starts.</p></div>
 </div>
 
@@ -118,7 +118,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
 <h2>Which version is running?</h2>
 <p class="sub">Two requests answer it without signing in. A normal page with status 200 proves nothing: unknown addresses show it too.</p>
 <table class="probe"><thead><tr><th><span style="font-family:Consolas,monospace">/js/screen-help-client.js</span></th><th><span style="font-family:Consolas,monospace">/api/V1/GetCurrentVersion</span></th><th>Meaning</th></tr></thead><tbody>
-<tr><td>404</td><td>401</td><td>Version 5, as on the live site today</td></tr>
+<tr><td>404</td><td>401</td><td>Version 5</td></tr>
 <tr><td>200</td><td>503</td><td>Version 6, install or upgrade not finished</td></tr>
 <tr><td>200</td><td>401</td><td>Version 6, ready</td></tr>
 </tbody></table>
@@ -157,7 +157,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
 </ul>
 
 <h2>Fix first</h2>
-<p class="sub">AZ-01 to AZ-07 were found by reading the code, AZ-08 to AZ-12 by using it on Azure. All are fixed on branches.</p>
+<p class="sub">AZ-01 to AZ-07 were found by reading the code, AZ-08 to AZ-13 by using it on Azure. All are fixed and merged.</p>
 <div class="g2" style="gap:44px">
   <ul class="fx">
     <li><b>AZ-01</b><span>A stranger could become administrator of a new site. The template now asks for a setup code</span></li>
@@ -165,6 +165,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
     <li><b>AZ-03</b><span>The template ignores the chosen location for some parts</span></li>
     <li><b>AZ-04</b><span>The email page has no option for a secure connection</span></li>
 <li><b>AZ-05</b><span>The upgrade guide does not mention the connection string, the runtime or most edited texts</span></li>
+<li><b>AZ-13</b><span>After the upgrade, browsers kept the old style files, so buttons and date boxes looked broken</span></li>
   </ul>
   <ul class="fx">
     <li><b>AZ-06</b><span>Without a database, the site tells Azure users to run a local command</span></li>
@@ -219,7 +220,7 @@ footer{margin-top:34px;padding-top:14px;border-top:1px solid #cfd6dc;color:#555;
     <li class="ok"><b>17</b><span>Fix the issues and test again</span></li>
   </ul></div>
   <div class="tk l"><h3>Go live</h3><ul>
-    <li><b>18</b><span>Stop, back up and upgrade the live site</span></li>
+    <li class="ok"><b>18</b><span>Stop, back up and upgrade the live site</span></li>
     <li><b>19</b><span>Short test of both modes</span></li>
     <li><b>20</b><span>Delete the test sites</span></li>
   </ul></div>
