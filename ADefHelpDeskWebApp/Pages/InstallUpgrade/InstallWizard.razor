@@ -8,6 +8,7 @@
 @inject InstallUpdateState InstallUpdateState
 @inject NavigationManager NavigationManager
 @inject IConfiguration _configuration
+@inject IWebHostEnvironment _environment
 @inject IJSRuntime JSRuntime
 @inject ADefHelpDeskContext context
 
@@ -17,9 +18,16 @@
 @if (WizardMode == "INSTALL")
 {
     <p>
-        The database is not available. Start the application from the AdefHelpDesk.AppHost
-        project (<code>aspire start</code>), which runs the SQL Server container and supplies its connection string.
+        The database is not available. Check the connection string <code>DefaultConnection</code> in this site's
+        configuration (on Azure: App Service, Environment variables, Connection strings), and that the site may reach the database server.
     </p>
+    @if (_environment.IsDevelopment())
+    {
+        <p>
+            On your own computer, start the application from the AdefHelpDesk.AppHost project (<code>aspire start</code>),
+            which runs the SQL Server container and supplies its connection string.
+        </p>
+    }
     <button type="button" class="btn btn-primary" @onclick="Continue">Try Again</button>
 }
 
