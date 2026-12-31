@@ -20,7 +20,7 @@ Plain HTTP is now redirected to HTTPS. If a proxy or load balancer handles HTTPS
 
 Links in emails use the site's public address from **Administration, Next Generation App**, when it is set. Set it even when you do not use that mode.
 
-To protect the very first start of a new site, set `Setup:Code` in host configuration: the install wizard then asks for that code before it creates the administrator.
+To protect the very first start of a new site, set `Setup:Code` in host configuration: the install wizard then asks for that code before it creates the administrator. The Deploy to Azure template asks for the code and sets it for you, as the app setting `Setup__Code`.
 
 ## Next Generation App mode (optional)
 

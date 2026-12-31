@@ -70,7 +70,7 @@ Short on time? [Watch the 30-second overview](https://youtu.be/EqYAjiQIxBo). The
 
 ## Deploy to Azure
 
-Select **Deploy to Azure** at the top of this page and fill in the form. The template creates the web app, the SQL database and the storage account for the logs. Then open your site **right away**: the wizard creates the database tables and your administrator account. Until that account exists, anyone who opens the site can create it.
+Select **Deploy to Azure** at the top of this page and fill in the form. The template creates the web app, the SQL database and the storage account for the logs. The form also asks for a **setup code**: choose one of at least 12 characters. When the deployment is finished, open your site. The wizard creates the database tables, asks for the setup code and then creates your administrator account.
 
 To use your own Windows server instead, see [Installing on your own server](Docs/Installing.md).
 
