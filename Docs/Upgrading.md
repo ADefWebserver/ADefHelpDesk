@@ -14,6 +14,28 @@ Version 6 needs [log storage](Configuration.md#log-storage) before you start.
 
 If you edited `SystemFiles/PrivacyStatement.txt`, keep a copy before you upgrade: the file is replaced.
 
+## Upgrading on Azure
+
+An Azure App Service site needs a few more steps. The scripts in [scripts/azure](../scripts/azure) do them for you, and the [Azure playbook](Azure-Playbook.md) shows how. By hand:
+
+1. **Connection string.** Look under **Environment variables, Connection strings** of the App Service. If `DefaultConnection` is not there, it is in `appsettings.json` on the site, and deploying version 6 replaces that file. Add it in App Service first, with the type **SQLAzure**. It then wins over the file, also in later versions.
+2. **Log storage.** Create a storage account and add its connection string as `LogTables`, type **Custom**. The wizard then does not ask for it.
+3. **Stop the site**, so that nothing changes any more. Then back up all of these: the database, the folder `site/wwwroot`, the App Service configuration, and the container `adefhelpdesk-files` if attachments are in Azure Storage. Note the .NET version.
+4. **Runtime.** Set the .NET version to **.NET 11**.
+5. **Deploy without cleaning the folder** (`az webapp deploy --type zip --clean false`). Version 5 kept uploads in `wwwroot\Files`, inside the deployed folder. A site made with the **Deploy to Azure** button is linked to a GitHub branch and refuses such a package. Update it with **Sync** in the **Deployment Center** instead; on a small plan the build can take more than 10 minutes.
+6. **Edited texts.** Deploying replaces every file in `SystemFiles`. Put back your own email texts and `TermsOfUse.txt`. Do not put back `PrivacyStatement.txt`: it was rewritten for version 6, so add your changes to the new text.
+7. Start the site and follow the steps above from step 2.
+
+**Going back to version 5** means putting back everything from step 3 together: stop the site, set the old .NET version, empty `site/wwwroot` and restore its files, restore the database, start. Tickets created after the backup are lost. If you upgrade again later, first set the app setting `LogTablePrefix` to a new value, for example `Up20270105`. Otherwise the wizard finds the log rows of the first attempt and does not finish.
+
+To see which version answers, open two addresses of your site:
+
+| `/js/screen-help-client.js` | `/api/V1/GetCurrentVersion` | Meaning |
+|---|---|---|
+| 404 | 401 | Version 5 |
+| 200 | 503 | Version 6, install or upgrade not finished, or no database |
+| 200 | 401 | Version 6, ready |
+
 ## Breaking changes
 
 | What | Before | From version 6 |
