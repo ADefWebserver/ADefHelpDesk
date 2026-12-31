@@ -55,10 +55,12 @@
       "allowedValues": [
         "0",
         "1",
-        "2",
-        "3"
+        "2"
       ],
-      "defaultValue": "0"
+      "defaultValue": "0",
+      "metadata": {
+        "description": "The size of the App Service plan: 0 is small, 1 is medium, 2 is large."
+      }
     },
     "location": {
       "type": "string",
@@ -164,17 +166,17 @@
       "name": "[variables('hostingPlanName')]",
       "type": "Microsoft.Web/serverfarms",
       "location": "[parameters('location')]",
-      "apiVersion": "2014-06-01",
+      "apiVersion": "2022-03-01",
       "dependsOn": [],
       "tags": {
         "displayName": "Blazor"
       },
-      "properties": {
-        "name": "[variables('hostingPlanName')]",
-        "sku": "[parameters('BlazorSKU')]",
-        "workerSize": "[parameters('BlazorWorkerSize')]",
-        "numberOfWorkers": 1
-      }
+      "sku": {
+        "name": "[concat(take(parameters('BlazorSKU'), 1), string(add(int(parameters('BlazorWorkerSize')), 1)))]",
+        "tier": "[parameters('BlazorSKU')]",
+        "capacity": 1
+      },
+      "properties": {}
     },
     {
       "apiVersion": "2018-02-01",
