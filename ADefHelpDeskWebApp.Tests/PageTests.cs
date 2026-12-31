@@ -99,6 +99,22 @@ public class PageTests(SqlServerFixture sql)
         return new Site { Factory = factory, H = h };
     }
 
+    [Theory]
+    [InlineData("True", "Yes")]
+    [InlineData("False", "No")]
+    public async Task Email_page_shows_secure_connection(string saved, string label)
+    {
+        await using var site = await StartAsync();
+        await site.H.QueryAsync(c => c.Database.ExecuteSqlAsync($"UPDATE ADefHelpDesk_Settings SET SettingValue = {saved} WHERE SettingName = 'SMTPSecure'"));
+
+        string html = await site.PageAsync(await site.SignInAsync(site.H.Admin), "/emailadmin");
+
+        // The row, with the saved value selected
+        string row = Regex.Match(html, "Secure connection \\(TLS\\).*?</tr>", RegexOptions.Singleline).Value;
+        string selected = Regex.Match(row, "aria-checked=\"true\".*?rz-radiobutton-label[^>]*>\\s*([^<]+?)\\s*<", RegexOptions.Singleline).Groups[1].Value;
+        Assert.True(selected == label, row);
+    }
+
     [Fact]
     public async Task Mode_on_shows_one_box_to_signed_in_customers()
     {
