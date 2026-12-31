@@ -30,8 +30,10 @@ try {
     $sub = Resolve-Subscription $Subscription
     $path = Get-SitePath $sub $ResourceGroup $SiteName
     $site = Invoke-Arm $path
-    $connection = Get-SiteConnection $path
+    try { $connection = Get-SiteConnection $path } catch { Stop-WithCode 3 "Refused: $($_.Exception.Message)" }
     if (-not $connection) { Stop-WithCode 3 'Refused: the site has no DefaultConnection, neither in App Service nor in appsettings.json' }
+    # Refused now, not after the site is stopped
+    try { $null = ConvertTo-ResponseLine SourcePassword ([System.Data.SqlClient.SqlConnectionStringBuilder]::new($connection)).Password } catch { Stop-WithCode 3 "Refused: $($_.Exception.Message)" }
     if (-not (Get-Command $SqlPackage -ErrorAction SilentlyContinue)) { Stop-WithCode 3 'Refused: sqlpackage was not found' }
     $group = "/subscriptions/$sub/resourceGroups/$BackupResourceGroup"
     $problem = Get-StorageProblem "$group/providers/Microsoft.Storage/storageAccounts/$BackupStorageAccount" -AllowMissing
@@ -84,8 +86,8 @@ try {
         $script:version = (Invoke-Sql @sql -Query 'SELECT MAX(VersionNumber) AS V FROM ADefHelpDesk_Version').V
         $script:live = Get-RowCounts $sql
         $b = [System.Data.SqlClient.SqlConnectionStringBuilder]::new($connection)
-        $log = & $SqlPackage /Action:Export "/TargetFile:$work/database.bacpac" "/SourceServerName:$($b.DataSource)" "/SourceDatabaseName:$($b.InitialCatalog)" "/SourceUser:$($b.UserID)" "/SourcePassword:$($b.Password)" /SourceTrustServerCertificate:True /p:VerifyExtraction=False 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "sqlpackage export failed: $((($log | Out-String).Replace($b.Password, '***').Replace($b.UserID, '<login>')).Trim())" }
+        $run = Invoke-SqlPackage $SqlPackage -SecretName SourcePassword -Secret $b.Password -Arguments /Action:Export, "/TargetFile:$work/database.bacpac", "/SourceServerName:$($b.DataSource)", "/SourceDatabaseName:$($b.InitialCatalog)", "/SourceUser:$($b.UserID)", /SourceTrustServerCertificate:True, /p:VerifyExtraction=False
+        if ($run.Code -ne 0) { throw "sqlpackage export failed: $($run.Log.Replace($b.UserID, '<login>'))" }
     }
     if ($SqlResourceGroup) { Use-SqlFirewall $sub $SqlResourceGroup ((Get-DatabaseName $connection) -split '\.')[0] $export } else { & $export }
     $problem = & $plan    # an upload may have added a folder since the first look
@@ -97,15 +99,16 @@ try {
     Copy-Item "$work/database.bacpac" "$work/import/database.bacpac"
     Remove-BacpacLogins "$work/import/database.bacpac"
     Use-SqlFirewall $sub $BackupResourceGroup $BackupSqlServer {
-        $log = & $SqlPackage /Action:Import "/SourceFile:$work/import/database.bacpac" "/TargetServerName:$BackupSqlServer.database.windows.net" "/TargetDatabaseName:$copy" "/AccessToken:$(Get-Token 'https://database.windows.net/')" /p:DatabaseEdition=Standard /p:DatabaseServiceObjective=S0 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "sqlpackage import failed: $(($log | Select-Object -Last 15 | Out-String).Trim())" }
+        $run = Invoke-SqlPackage $SqlPackage -SecretName AccessToken -Secret (Get-Token 'https://database.windows.net/') -Arguments /Action:Import, "/SourceFile:$work/import/database.bacpac", "/TargetServerName:$BackupSqlServer.database.windows.net", "/TargetDatabaseName:$copy", /p:DatabaseEdition=Standard, /p:DatabaseServiceObjective=S0
+        if ($run.Code -ne 0) { throw "sqlpackage import failed: $(($run.Log -split "`n" | Select-Object -Last 15) -join "`n")" }
         $script:counts = Get-RowCounts @{ Server = $BackupSqlServer; Database = $copy }
     }
     $diff = @(Compare-Counts $live $counts)
-    if ($diff -and $StopSite) { throw "The copy differs from the live database: $($diff -join '; ')" }
+    if ($diff -and $stopped) { throw "The copy differs from the live database: $($diff -join '; ')" }
     if ($diff) { Write-Warning "The live database changed during the backup: $($diff -join '; ')" }
 
-    # Files, attachments, configuration
+    # Files, attachments, configuration. An upload after this moment may be missing in the archives. The margin is for clocks that differ
+    $filesUtc = [DateTime]::UtcNow.AddMinutes(-5)
     Invoke-Kudu $SiteName 'zip/site/wwwroot/' -OutFile "$work/wwwroot.zip"
     $uploads = @(); $n = 0
     foreach ($f in $folders) {
@@ -127,7 +130,7 @@ try {
 
     $names = @(Get-ChildItem $work -File | Select-Object -ExpandProperty Name)
     $manifest = [ordered]@{
-        site = $SiteName; takenUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'); siteStopped = $stopped; stoppedUtc = $(if ($stopped) { $stoppedUtc.ToString('o') } else { '' }); siteModifiedUtc = $modifiedUtc.ToString('o'); runtime = (Invoke-Arm "$path/config/web").properties.netFrameworkVersion
+        site = $SiteName; takenUtc = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'); siteStopped = $stopped; stoppedUtc = $(if ($stopped) { $stoppedUtc.ToString('o') } else { '' }); filesUtc = $filesUtc.ToString('o'); siteModifiedUtc = $modifiedUtc.ToString('o'); runtime = (Invoke-Arm "$path/config/web").properties.netFrameworkVersion
         databaseVersion = $version; databaseServer = $BackupSqlServer; databaseCopy = $copy; storageFileType = $settings['StorageFileType']; fileUploadPath = $settings['FileUploadPath']; attachmentFiles = $blobs
         uploadFolders = $uploads; ignoredUploadFolders = $IgnoreUploadFolder
         backupGroup = $BackupResourceGroup; storageAccount = $BackupStorageAccount; container = $Container; folder = "$SiteName/$stamp"

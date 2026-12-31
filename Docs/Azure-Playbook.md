@@ -30,6 +30,8 @@ The backup exports the database to a `.bacpac`, imports that file as a new datab
 
 Uploads on disk are saved from every folder below `C:\home` that attachments use. The script refuses, before it stops the site, when attachments are in another folder or in one that no longer exists. To go on without those files, the **owner** decides, and the agent names the folders with `-IgnoreUploadFolder`.
 
+The scripts read and change `DefaultConnection` in the connection strings of App Service or in `appsettings.json`. They refuse a site that sets it as an app setting (`ConnectionStrings__DefaultConnection`) or in `web.config`: move it to the connection strings first.
+
 ## 2. Clone
 
 | Step | Who | Action |
@@ -39,7 +41,7 @@ Uploads on disk are saved from every folder below `C:\home` that attachments use
 | 2.3 | **Owner** | Signs in to the clone, which runs version 5, and creates the Super Administrator `t-admin` in **User Manager** |
 | 2.4 | **Owner** | Enters a mail server for the tests on the **Email** page (`/emailadmin`), with an own from-address. Until then the clone sends no email |
 
-Step 2.2 replaces every email address with `<name>+...@<domain>` and starts the clone only when nothing in it points to the live site. The clone gets its own storage account for attachments and logs (a clone of version 6 starts with empty logs), and no mail server, AI key or social sign-in. The script lists the App Service settings it did not copy. The storage account needs the tag `site=<clone-site>`: `New-TestSite.ps1` sets it. For a clone made with an older version of the script, add the tag by hand after checking that no other site uses the account.
+Step 2.2 replaces every email address with `<name>+...@<domain>` and starts the clone only when nothing in it points to the live site. The clone gets its own storage account for attachments and logs (a clone of version 6 starts with empty logs), and no mail server, AI key or social sign-in. Restoring a clone again also removes the App Service settings that were added to it for a test. The script lists the App Service settings it did not copy. The storage account needs the tag `site=<clone-site>`: `New-TestSite.ps1` sets it. For a clone made with an older version of the script, add the tag by hand after checking that no other site uses the account.
 
 ## 3. Upgrade
 

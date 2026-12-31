@@ -39,10 +39,10 @@ try {
         try { Get-BackupFiles $m "$temp/backup" (Get-StorageConnection "/subscriptions/$sub/resourceGroups/$($m.backupGroup)/providers/Microsoft.Storage/storageAccounts/$($m.storageAccount)") } catch { Stop-WithCode 3 "Refused: $($_.Exception.Message)" }
     }
     $settings = Get-SiteSettings $path appsettings
-    if ($settings['WEBSITE_RUN_FROM_PACKAGE']) { Stop-WithCode 3 'Refused: WEBSITE_RUN_FROM_PACKAGE is set, so the site folder is read-only' }
-    # Azure refuses a package while the site is linked to a branch (sites made with Deploy to Azure)
-    $source = (Invoke-Arm "$path/config/web").properties.scmType
-    if ($source -and $source -notin 'None', 'OneDeploy', 'ZipDeploy') { Stop-WithCode 3 "Refused: the site is linked to source control ($source). Use Sync in the Deployment Center, or disconnect it first" }
+    $problem = Get-DeployProblem $path $settings
+    if ($problem) { Stop-WithCode 3 "Refused: $problem" }
+    $other = @(Get-ConnectionOverride $path)
+    if ($other) { Stop-WithCode 3 "Refused: DefaultConnection is set by $($other -join ' and '). Move it to the connection strings of App Service" }
     $inService = (Get-SiteSettings $path connectionstrings)['DefaultConnection']
     $adopt = ''
     if (-not $inService) {

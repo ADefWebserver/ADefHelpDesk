@@ -122,9 +122,40 @@ function Get-FileConnection {
     if ($c -and $c['DefaultConnection']) { $c['DefaultConnection'] } else { '' }
 }
 
+function Get-WebConfigVariables {
+    # Names and values of the environment variables in a web.config. The app gets them, and they win over App Service
+    param([string]$Xml)
+    $h = [ordered]@{}
+    if ($Xml) { foreach ($v in ([xml]$Xml.TrimStart([char]0xFEFF)).SelectNodes("//*[local-name()='aspNetCore']//*[local-name()='environmentVariable']")) { $h[$v.GetAttribute('name')] = $v.GetAttribute('value') } }
+    $h
+}
+
+function Test-ConnectionName {
+    # Whether an environment variable sets a connection string of the app. -Name '.+' means any
+    param([string]$Variable, [string]$Name = 'DefaultConnection')
+    $Variable -match "^((SQLAZURE|SQL|MYSQL|POSTGRESQL|CUSTOM)CONNSTR_|ConnectionStrings(__|:))$Name$"
+}
+
+function Get-ConnectionOverride {
+    # Where a DefaultConnection is set that would win over the one the scripts read and write, or nothing
+    param([string]$SitePath)
+    foreach ($n in (Get-SiteSettings $SitePath appsettings).Keys) { if (Test-ConnectionName $n) { "the app setting $n" } }
+    foreach ($n in (Get-WebConfigVariables (Get-SiteFile ($SitePath -split '/')[-1] 'web.config')).Keys) { if (Test-ConnectionName $n) { "$n in web.config" } }
+}
+
+function Get-DeployProblem {
+    # Why Azure would refuse a package, or nothing
+    param([string]$SitePath, [System.Collections.IDictionary]$AppSettings)
+    foreach ($n in $AppSettings.Keys) { if ($n -eq 'WEBSITE_RUN_FROM_PACKAGE' -and $AppSettings[$n] -and "$($AppSettings[$n])" -ne '0') { return 'WEBSITE_RUN_FROM_PACKAGE is set, so the site folder is read-only' } }
+    $source = (Invoke-Arm "$SitePath/config/web").properties.scmType
+    if ($source -and $source -notin 'None', 'OneDeploy', 'ZipDeploy') { "the site is linked to source control ($source). Use Sync in the Deployment Center, or disconnect it first" }
+}
+
 function Get-SiteConnection {
     # DefaultConnection of a site: App Service wins over the file, as in the app. Holds a password
     param([string]$SitePath)
+    $other = @(Get-ConnectionOverride $SitePath)
+    if ($other) { throw "DefaultConnection is set by $($other -join ' and '), so it is not certain which database the site uses. Move it to the connection strings of App Service, type SQLAzure, and remove it there" }
     $c = (Get-SiteSettings $SitePath connectionstrings)['DefaultConnection']
     if ($c) { return $c.value }
     Get-FileConnection ($SitePath -split '/')[-1]
@@ -269,6 +300,26 @@ function Get-BackupFiles {
     }
 }
 
+function ConvertTo-ResponseLine {
+    # One line of a sqlpackage response file: a secret there is not in the process list. Backslashes are literal, and there is no way to write a "
+    param([string]$Name, [string]$Value)
+    if ($Value -notmatch '[\s"#]') { return "/${Name}:$Value" }
+    if ($Value -match '["\r\n]' -or $Value.EndsWith('\')) { throw 'sqlpackage cannot read this database password from a file: it has a double quote, or it has a space or # and ends with a backslash. Change the password first' }
+    "`"/${Name}:$Value`""
+}
+
+function Invoke-SqlPackage {
+    # Runs sqlpackage with one secret in a file that exists only meanwhile. Returns the exit code and the output
+    param([string]$Program, [string[]]$Arguments, [string]$SecretName, [string]$Secret)
+    $file = Join-Path ([IO.Path]::GetTempPath()) "adhd-$(New-Guid).rsp"
+    try {
+        Set-Content $file (ConvertTo-ResponseLine $SecretName $Secret)
+        $log = & $Program @Arguments "@$file" 2>&1
+        [pscustomobject]@{ Code = $LASTEXITCODE; Log = ($log | Out-String).Replace($Secret, '***').Trim() }
+    }
+    finally { if (Test-Path $file) { Remove-Item $file -Force } }
+}
+
 function ConvertTo-Utc {
     # Azure sends some times without a zone: they are UTC
     param($Value)
@@ -314,6 +365,17 @@ function Protect-AppSettings {
     }
     $j['ConnectionStrings'] = [ordered]@{ DefaultConnection = $Database; LogTables = $LogTables }
     $j | ConvertTo-Json -Depth 20
+}
+
+function Protect-WebConfig {
+    # The text of web.config for a clone: only environment variables that cannot name a live service
+    param([string]$Xml)
+    $x = [xml]::new(); $x.PreserveWhitespace = $true; $x.LoadXml($Xml.TrimStart([char]0xFEFF))
+    foreach ($a in $x.SelectNodes("//*[local-name()='aspNetCore']")) {
+        if ($a.GetAttribute('arguments') -match 'ConnectionStrings|ApiKey|AccountKey|Password') { throw 'The arguments in web.config hold a setting of the live site' }
+        foreach ($v in @($a.SelectNodes(".//*[local-name()='environmentVariable']"))) { if ($v.GetAttribute('name') -notin 'ASPNETCORE_ENVIRONMENT', 'DOTNET_ENVIRONMENT') { $null = $v.ParentNode.RemoveChild($v) } }
+    }
+    $x.OuterXml
 }
 
 function Stop-WithCode {

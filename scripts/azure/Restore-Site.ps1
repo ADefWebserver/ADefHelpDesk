@@ -45,6 +45,8 @@ try {
         $problem = Get-StorageProblem $CloneStorageAccountId -Site $SiteName
         if ($problem) { Stop-WithCode 3 "Refused: $problem" }
     }
+    $problem = Get-DeployProblem $path (Get-SiteSettings $path appsettings)
+    if ($problem) { Stop-WithCode 3 "Refused: $problem" }
     if (-not $PSCmdlet.ShouldProcess($SiteName, $(if ($clone) { 'Restore as a clone' } else { 'Go back to the backup' }))) { exit 0 }
 
     # Read and check everything before the site is stopped
@@ -68,6 +70,22 @@ try {
         $z = [IO.Compression.ZipFile]::OpenRead("$temp/b/wwwroot.zip")
         try { foreach ($e in $z.Entries) { if ($e.FullName -match "^($settingsFiles)$") { $r = [IO.StreamReader]::new($e.Open()); $r.ReadToEnd(); $r.Dispose() } } } finally { $z.Dispose() }
     }
+    # What the backup holds must not stop the deployment, or win over the new connection string. Checked before the site is stopped
+    $zip = [IO.Compression.ZipFile]::Open("$temp/b/wwwroot.zip", 'Update')
+    try {
+        $entry = $zip.Entries | Where-Object FullName -eq 'web.config' | Select-Object -First 1; $text = ''    # any case, as in IIS
+        if ($entry) { $r = [IO.StreamReader]::new($entry.Open()); $text = $r.ReadToEnd(); $r.Dispose() }
+        if ($clone) {
+            if ($entry) { $text = Protect-WebConfig $text; $entry.Delete(); $w = [IO.StreamWriter]::new($zip.CreateEntry('web.config').Open()); $w.Write($text); $w.Dispose() }
+        }
+        else {
+            $problem = Get-DeployProblem $path $saved.appSettings
+            if ($problem) { Stop-WithCode 3 "Refused: in the settings of the backup, $problem" }
+            $other = @(@($saved.appSettings.Keys) + @((Get-WebConfigVariables $text).Keys) | Where-Object { $_ -and (Test-ConnectionName $_) })
+            if ($other) { Stop-WithCode 3 "Refused: in the backup, $($other -join ' and ') would win over the connection string of the restored database" }
+        }
+    }
+    finally { $zip.Dispose() }
     if ($clone) {
         $ownStorage = Get-StorageConnection $CloneStorageAccountId
         $ownName = ($CloneStorageAccountId -split '/')[-1].ToLowerInvariant()
@@ -174,11 +192,12 @@ try {
         $f = Resolve-UploadFolder $m.fileUploadPath
         if ($f.Kind -ne 'unsupported') { $uploads = @([pscustomobject]@{ folder = $f.Folder; file = '' }) }
     }
+    $since = ConvertTo-Utc ($m.PSObject.Properties['filesUtc']?.Value ?? $m.PSObject.Properties['stoppedUtc']?.Value ?? $m.takenUtc)
     $late = @()
     if (-not $clone) {
         foreach ($folder in @($uploads | ForEach-Object { $_.folder })) {
             foreach ($f in @(Invoke-Kudu $SiteName "vfs/$(ConvertTo-KuduPath $folder)/" -AllowMissing)) {
-                if ($f -and $f.mime -ne 'inode/directory' -and (ConvertTo-Utc $f.mtime) -gt (ConvertTo-Utc $m.takenUtc)) {
+                if ($f -and $f.mime -ne 'inode/directory' -and (ConvertTo-Utc $f.mtime) -gt $since) {
                     $file = "$temp/late-$($late.Count)"
                     Invoke-Kudu $SiteName "vfs/$(ConvertTo-KuduPath "$folder/$($f.name)")" -OutFile $file; $late += @{ Path = "$folder/$($f.name)"; File = $file }
                     Use-Storage $storage { $null = Invoke-Az storage, blob, upload, '-c', $m.container, '-n', "$($m.folder)/late-uploads/$folder/$($f.name)", '-f', $file, '--overwrite' }
@@ -197,7 +216,8 @@ try {
         $keep = @{}; foreach ($n in $saved.appSettings.Keys) { if ($n -match $harmless) { $keep[$n] = $saved.appSettings[$n] } }
         $gone = @(@($saved.appSettings.Keys | Where-Object { $_ -notmatch $harmless }) + @($saved.connectionStrings.Keys | Where-Object { $_ -notin 'DefaultConnection', 'LogTables' }) | Sort-Object)
         if ($gone) { Write-Warning "Not copied to the clone, set your own values if a test needs them: $($gone -join ', ')" }
-        Set-SiteSettings $path appsettings $keep
+        # -Replace: a setting that a test left on the clone, such as an AI key, must go too
+        Set-SiteSettings $path appsettings $keep -Replace
         Set-SiteSettings $path connectionstrings @{ DefaultConnection = $default; LogTables = @{ value = $ownStorage; type = 'Custom' } } -Replace
     }
     else {
@@ -229,7 +249,10 @@ try {
         if ($now['SMTPServer']) { $bad += 'the mail server of the live site is still set' }
         $strings = Get-SiteSettings $path connectionstrings; $values = Get-SiteSettings $path appsettings
         if ($strings['LogTables']?.value -ne $ownStorage) { $bad += 'the log storage in App Service is not that of the clone' }
-        if (@($values.Keys | Where-Object { $_ -match '^(SQLAZURE|CUSTOM|SQL)?CONNSTR|^ConnectionStrings(__|:)' })) { $bad += 'an app setting replaces a connection string' }
+        if (@($values.Keys | Where-Object { Test-ConnectionName $_ '.+' })) { $bad += 'an app setting replaces a connection string' }
+        if (@($values.Keys | Where-Object { $_ -match '^Ai(__|:)ApiKey$' })) { $bad += 'an AI key is set in App Service' }
+        $variables = @((Get-WebConfigVariables (Get-SiteFile $SiteName 'web.config')).Keys | Where-Object { $_ -and $_ -notin 'ASPNETCORE_ENVIRONMENT', 'DOTNET_ENVIRONMENT' })
+        if ($variables) { $bad += "web.config sets $($variables -join ', ')" }
         $foreign = @(Get-AccountNames (@($values.Values) + @($strings.Values | ForEach-Object { $_.value }) + @(& $readPackage)) | Where-Object { $_ -ne $ownName })
         if ($foreign) { $bad += "the settings name other storage accounts: $($foreign -join ', ')" }
         $web = (Invoke-Arm "$path/config/web").properties

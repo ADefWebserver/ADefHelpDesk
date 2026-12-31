@@ -29,6 +29,7 @@ try {
     $existing = Invoke-Arm $group -ApiVersion '2021-04-01' -AllowMissing
     if ($existing -and $existing.PSObject.Properties['tags']?.Value.PSObject.Properties['purpose']?.Value -ne 'test') { Stop-WithCode 3 "Refused: resource group $ResourceGroup exists and is not marked purpose=test" }
     if (Invoke-Arm $site -AllowMissing) { Stop-WithCode 3 "Refused: site $SiteName exists already" }
+    if ($SqlServer -and (Invoke-Arm "$group/providers/Microsoft.Sql/servers/$SqlServer/databases/$SiteName-db" -ApiVersion '2021-11-01' -AllowMissing)) { Stop-WithCode 3 "Refused: database $SiteName-db exists already on $SqlServer, and may hold data. Delete it or use another site name" }
     $account = ('st' + ($SiteName.ToLowerInvariant() -replace '[^a-z0-9]')).PadRight(24).Substring(0, 24).Trim()
     $problem = Get-StorageProblem "$group/providers/Microsoft.Storage/storageAccounts/$account" -Site $SiteName -AllowMissing
     if ($problem) { Stop-WithCode 3 "Refused: $problem" }
