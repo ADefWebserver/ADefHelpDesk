@@ -44,6 +44,17 @@
 											   Style="width: 100%;" />
 						</td>
 					</tr>
+					<tr>
+						<td>
+							<label for="SmtpSecure" class="control-label" style="font-weight: bold">Secure connection (TLS): </label>
+						</td>
+						<td>
+							<RadzenRadioButtonList Data=@smtpSecureDropdown @bind-Value=selectedSMTPSetting.smtpSecure
+											   TextProperty="ItemLabel"
+											   ValueProperty="ItemStringValue"
+											   Style="width: 100%;" />
+						</td>
+					</tr>
 					<tr hidden="@((String)selectedSMTPSetting.smtpAuthentication == "0")">
 						<td>
 							<label for="SMTP Username" class="control-label" style="font-weight: bold">SMTP Username: </label>
@@ -133,8 +144,8 @@
 		smtpAuthenticationDropdown.Add(new SelectItem() { ItemLabel = "NTLM", ItemStringValue = "2" });
 
 		// ** smtpSecure
-		smtpSecureDropdown.Add(new SelectItem() { ItemLabel = "True", ItemStringValue = "True" });
-		smtpSecureDropdown.Add(new SelectItem() { ItemLabel = "False", ItemStringValue = "False" });
+		smtpSecureDropdown.Add(new SelectItem() { ItemLabel = "Yes", ItemStringValue = "True" });
+		smtpSecureDropdown.Add(new SelectItem() { ItemLabel = "No", ItemStringValue = "False" });
 
 		// Get current settings
 		GetCurrentSettings();
