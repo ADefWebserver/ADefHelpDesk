@@ -57,6 +57,20 @@ try {
     }
     if ($SqlResourceGroup) { Use-SqlFirewall $sub $SqlResourceGroup ((Get-DatabaseName $connection) -split '\.')[0] $export } else { & $export }
 
+    # The copy proves the .bacpac and is the way back
+    $copy = "$(([System.Data.SqlClient.SqlConnectionStringBuilder]::new($connection)).InitialCatalog)-pre6-$stamp"
+    $null = New-Item -ItemType Directory "$work/import"
+    Copy-Item "$work/database.bacpac" "$work/import/database.bacpac"
+    Remove-BacpacLogins "$work/import/database.bacpac"
+    Use-SqlFirewall $sub $BackupResourceGroup $BackupSqlServer {
+        $log = & $SqlPackage /Action:Import "/SourceFile:$work/import/database.bacpac" "/TargetServerName:$BackupSqlServer.database.windows.net" "/TargetDatabaseName:$copy" "/AccessToken:$(Get-Token 'https://database.windows.net/')" /p:DatabaseEdition=Standard /p:DatabaseServiceObjective=S0 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "sqlpackage import failed: $(($log | Select-Object -Last 15 | Out-String).Trim())" }
+        $script:counts = Get-RowCounts @{ Server = $BackupSqlServer; Database = $copy }
+    }
+    $diff = @(Compare-Counts $live $counts)
+    if ($diff -and $StopSite) { throw "The copy differs from the live database: $($diff -join '; ')" }
+    if ($diff) { Write-Warning "The live database changed during the backup: $($diff -join '; ')" }
+
     # Files, attachments, configuration
     Invoke-Kudu $SiteName 'zip/site/wwwroot/' -OutFile "$work/wwwroot.zip"
     $blobs = 0
@@ -70,17 +84,6 @@ try {
     }
     [ordered]@{ site = $site.properties.defaultHostName; httpsOnly = $site.properties.httpsOnly; web = (Invoke-Arm "$path/config/web").properties
         appSettings = (Get-SiteSettings $path appsettings); connectionStrings = (Get-SiteSettings $path connectionstrings) } | ConvertTo-Json -Depth 10 | Set-Content "$work/config.json"
-
-    # The copy proves the .bacpac and is the way back
-    $copy = "$(([System.Data.SqlClient.SqlConnectionStringBuilder]::new($connection)).InitialCatalog)-pre6-$stamp"
-    Use-SqlFirewall $sub $BackupResourceGroup $BackupSqlServer {
-        $log = & $SqlPackage /Action:Import "/SourceFile:$work/database.bacpac" "/TargetServerName:$BackupSqlServer.database.windows.net" "/TargetDatabaseName:$copy" "/AccessToken:$(Get-Token 'https://database.windows.net/')" /p:DatabaseEdition=Standard /p:DatabaseServiceObjective=S0 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "sqlpackage import failed: $(($log | Select-Object -Last 15 | Out-String).Trim())" }
-        $script:counts = Get-RowCounts @{ Server = $BackupSqlServer; Database = $copy }
-    }
-    $diff = @(Compare-Counts $live $counts)
-    if ($diff -and $StopSite) { throw "The copy differs from the live database: $($diff -join '; ')" }
-    if ($diff) { Write-Warning "The live database changed during the backup: $($diff -join '; ')" }
 
     $names = @(Get-ChildItem $work -File | Select-Object -ExpandProperty Name)
     $manifest = [ordered]@{

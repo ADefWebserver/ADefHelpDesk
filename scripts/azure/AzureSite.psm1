@@ -228,4 +228,32 @@ function Stop-WithCode {
     exit $Code
 }
 
+
+# Users that belong to a server login cannot be created on Azure SQL. Removes users, logins, role members and permissions
+# from a .bacpac, and corrects the checksum of its model. The scripts create their own user afterwards
+function Remove-BacpacLogins([string]$Path) {
+    $read = { param($e) $r = [IO.StreamReader]::new($e.Open()); try { $x = [xml]::new(); $x.PreserveWhitespace = $true; $x.Load($r); $x } finally { $r.Dispose() } }
+    $zip = [IO.Compression.ZipFile]::Open($Path, 'Update')
+    try {
+        $model = & $read $zip.GetEntry('model.xml')
+        $gone = @($model.SelectNodes("//*[local-name()='Element' and (@Type='SqlUser' or @Type='SqlLogin' or @Type='SqlRoleMembership' or @Type='SqlPermissionStatement')]"))
+        $names = @($gone | Where-Object { $_.GetAttribute('Type') -eq 'SqlUser' } | ForEach-Object { $_.GetAttribute('Name') })
+        foreach ($e in $gone) { $null = $e.ParentNode.RemoveChild($e) }
+        foreach ($n in $names) {
+            foreach ($r in @($model.SelectNodes("//*[local-name()='References']") | Where-Object { $_.GetAttribute('Name') -eq $n })) {
+                if ($r.ParentNode.ParentNode.GetAttribute('Name') -ne 'Authorizer') { throw 'The database has an object that depends on a database user' }
+                $r.SetAttribute('Name', '[dbo]'); $r.SetAttribute('ExternalSource', 'BuiltIns')
+            }
+        }
+        $memory = [IO.MemoryStream]::new(); $model.Save($memory); $bytes = $memory.ToArray()
+        $origin = & $read $zip.GetEntry('Origin.xml')
+        $origin.SelectSingleNode("//*[local-name()='Checksum' and @Uri='/model.xml']").InnerText = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+        $memory = [IO.MemoryStream]::new(); $origin.Save($memory); $originBytes = $memory.ToArray()
+        foreach ($f in @{ n = 'model.xml'; b = $bytes }, @{ n = 'Origin.xml'; b = $originBytes }) {
+            $zip.GetEntry($f.n).Delete(); $w = $zip.CreateEntry($f.n).Open(); $w.Write($f.b, 0, $f.b.Length); $w.Dispose()
+        }
+    }
+    finally { $zip.Dispose() }
+}
+
 Export-ModuleMember -Function *
