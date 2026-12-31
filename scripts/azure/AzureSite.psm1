@@ -1,0 +1,231 @@
+# Shared by the scripts in this folder. Nothing here writes a secret to the screen or to a log.
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version 3.0
+$script:Token = @{}
+$script:WebApi = '2022-03-01'
+$script:SqlApi = '2021-11-01'
+
+function Invoke-Az {
+    # Runs az and returns its output as an object. Do not pass secrets: they would be in the process list
+    param([Parameter(Mandatory)][string[]]$Arguments)
+    $out = & az @Arguments --only-show-errors --output json 2>&1
+    $text = ($out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] }) -join "`n"
+    if ($LASTEXITCODE -ne 0) { throw "az $($Arguments[0..2] -join ' ') failed: $(($out | Out-String).Trim())" }
+    if ($text.Trim()) { $text | ConvertFrom-Json }
+}
+
+function Get-Token {
+    param([string]$Resource = 'https://management.azure.com/')
+    if (-not $script:Token[$Resource] -or $script:Token[$Resource].Until -lt (Get-Date)) {
+        $t = Invoke-Az account, get-access-token, '--resource', $Resource
+        $script:Token[$Resource] = @{ Value = $t.accessToken; Until = (Get-Date).AddMinutes(20) }
+    }
+    $script:Token[$Resource].Value
+}
+
+function Invoke-Arm {
+    param([Parameter(Mandatory)][string]$Path, [string]$Method = 'GET', $Body, [string]$ApiVersion = $script:WebApi, [switch]$AllowMissing)
+    $a = @{ Uri = "https://management.azure.com$Path`?api-version=$ApiVersion"; Method = $Method; Headers = @{ Authorization = "Bearer $(Get-Token)" }; StatusCodeVariable = 'status'; SkipHttpErrorCheck = $true; ResponseHeadersVariable = 'headers' }
+    if ($null -ne $Body) { $a.Body = ($Body | ConvertTo-Json -Depth 20); $a.ContentType = 'application/json' }
+    $r = Invoke-RestMethod @a
+    if ($AllowMissing -and $status -eq 404) { return $null }
+    if ($status -ge 400) { throw "$Method $($Path -replace '^/subscriptions/[^/]+','') answered $status`: $($r.error.message)" }
+    if ($status -in 201, 202 -and $headers['Azure-AsyncOperation']) {
+        do {
+            Start-Sleep 4
+            $op = Invoke-RestMethod -Uri $headers['Azure-AsyncOperation'][0] -Headers @{ Authorization = "Bearer $(Get-Token)" }
+        } while ($op.status -notin 'Succeeded', 'Failed', 'Canceled')
+        if ($op.status -ne 'Succeeded') { throw "$Method $($Path -replace '^/subscriptions/[^/]+','') ended as $($op.status): $($op.PSObject.Properties['error']?.Value.message)" }
+    }
+    $r
+}
+
+function Get-SitePath { param($Subscription, $ResourceGroup, $SiteName) "/subscriptions/$Subscription/resourceGroups/$ResourceGroup/providers/Microsoft.Web/sites/$SiteName" }
+
+function Resolve-Subscription { param([string]$Subscription) (Invoke-Az account, show, '--subscription', $Subscription).id }
+
+function Test-TestSite {
+    # True when the site is marked as a test site
+    param([string]$SitePath)
+    $site = Invoke-Arm $SitePath
+    [bool]($site.PSObject.Properties['tags']?.Value.PSObject.Properties['purpose']?.Value -eq 'test')
+}
+
+function Get-SiteSettings {
+    # Names and values of 'appsettings' or 'connectionstrings', as a hashtable. Holds secrets
+    param([string]$SitePath, [ValidateSet('appsettings', 'connectionstrings')][string]$Kind)
+    $h = @{}
+    foreach ($p in (Invoke-Arm "$SitePath/config/$Kind/list" -Method POST).properties.PSObject.Properties) { $h[$p.Name] = $p.Value }
+    $h
+}
+
+function Set-SiteSettings {
+    # Adds or replaces values and keeps the others
+    param([string]$SitePath, [ValidateSet('appsettings', 'connectionstrings')][string]$Kind, [hashtable]$Values)
+    $all = Get-SiteSettings $SitePath $Kind
+    foreach ($k in $Values.Keys) { $all[$k] = $Values[$k] }
+    $null = Invoke-Arm "$SitePath/config/$Kind" -Method PUT -Body @{ properties = $all }
+}
+
+function Invoke-Kudu {
+    param([string]$SiteName, [string]$Path, [string]$Method = 'GET', [string]$OutFile, $Body, [switch]$AllowMissing)
+    $a = @{ Uri = "https://$SiteName.scm.azurewebsites.net/api/$Path"; Method = $Method; Headers = @{ Authorization = "Bearer $(Get-Token)" }; SkipHttpErrorCheck = $true; StatusCodeVariable = 'status' }
+    if ($OutFile) { $a.Remove('SkipHttpErrorCheck'); $a.OutFile = $OutFile }
+    if ($null -ne $Body) { $a.Body = $Body; $a.Headers['If-Match'] = '*' }
+    $r = Invoke-RestMethod @a
+    if ($OutFile) { return }
+    if ($AllowMissing -and $status -eq 404) { return $null }
+    if ($status -ge 400) { throw "Kudu $Method $Path answered $status" }
+    $r
+}
+
+function Get-SiteFile {
+    # A text file of the site, as a string. $null when it does not exist
+    param([string]$SiteName, [string]$RelativePath)
+    $r = Invoke-WebRequest -Uri "https://$SiteName.scm.azurewebsites.net/api/vfs/site/wwwroot/$RelativePath" -Headers @{ Authorization = "Bearer $(Get-Token)" } -SkipHttpErrorCheck
+    if ($r.StatusCode -eq 404) { return $null }
+    if ($r.StatusCode -ge 400) { throw "Reading $RelativePath answered $($r.StatusCode)" }
+    [Text.Encoding]::UTF8.GetString($r.RawContentStream.ToArray()).TrimStart([char]0xFEFF)
+}
+
+function Get-FileConnection {
+    param([string]$SiteName)
+    $json = Get-SiteFile $SiteName 'appsettings.json'
+    if (-not $json) { return '' }
+    $c = ($json | ConvertFrom-Json -AsHashtable)['ConnectionStrings']
+    if ($c -and $c['DefaultConnection']) { $c['DefaultConnection'] } else { '' }
+}
+
+function Get-SiteConnection {
+    # DefaultConnection of a site: App Service wins over the file, as in the app. Holds a password
+    param([string]$SitePath)
+    $c = (Get-SiteSettings $SitePath connectionstrings)['DefaultConnection']
+    if ($c) { return $c.value }
+    Get-FileConnection ($SitePath -split '/')[-1]
+}
+
+function Get-DatabaseName { param([string]$Connection) ([System.Data.SqlClient.SqlConnectionStringBuilder]::new($Connection)) | ForEach-Object { "$($_.DataSource.ToLowerInvariant() -replace '^tcp:' -replace ',1433$')/$($_.InitialCatalog.ToLowerInvariant())" } }
+
+function Invoke-Sql {
+    # Runs one batch. -Server/-Database use the Azure sign-in of the caller, -Connection a connection string
+    param([string]$Connection, [string]$Server, [string]$Database, [Parameter(Mandatory)][string]$Query, [hashtable]$Parameters = @{}, [int]$Timeout = 300)
+    $cs = if ($Connection) { $Connection } else { "Server=tcp:$Server.database.windows.net,1433;Database=$Database;Encrypt=True;Connect Timeout=30" }
+    $conn = [System.Data.SqlClient.SqlConnection]::new($cs)
+    if (-not $Connection) { $conn.AccessToken = Get-Token 'https://database.windows.net/' }
+    try {
+        $conn.Open()
+        $cmd = $conn.CreateCommand(); $cmd.CommandText = $Query; $cmd.CommandTimeout = $Timeout
+        foreach ($k in $Parameters.Keys) { $null = $cmd.Parameters.Add("@$k", [System.Data.SqlDbType]::NVarChar, -1); $cmd.Parameters["@$k"].Value = [string]$Parameters[$k] }
+        $table = [System.Data.DataTable]::new()
+        $table.Load($cmd.ExecuteReader())
+        foreach ($row in $table.Rows) { $row }
+    }
+    finally { $conn.Dispose() }
+}
+
+function Get-RowCounts {
+    param([hashtable]$Sql)
+    $o = [ordered]@{}
+    foreach ($r in (Invoke-Sql @Sql -Query (Get-Content "$PSScriptRoot/Row-Counts.sql" -Raw))) { $o[$r.Name] = [long]$r.Rows }
+    $o
+}
+
+function Compare-Counts {
+    param($Expected, $Actual)
+    foreach ($k in $Expected.Keys) { if ([long]$Expected[$k] -ne [long]$Actual[$k]) { "$k`: expected $($Expected[$k]), found $($Actual[$k])" } }
+}
+
+function Get-SiteProbe {
+    # Which version runs, without signing in
+    param([string]$SiteName)
+    $s = foreach ($p in '/js/screen-help-client.js', '/api/V1/GetCurrentVersion') {
+        try { [int](Invoke-WebRequest "https://$SiteName.azurewebsites.net$p" -SkipHttpErrorCheck -TimeoutSec 60 -MaximumRedirection 0 -ErrorAction SilentlyContinue).StatusCode } catch { 0 }
+    }
+    $state = switch ("$($s[0]) $($s[1])") { '404 401' { 'version 5' } '200 503' { 'version 6, not finished' } '200 401' { 'version 6, ready' } default { 'unknown' } }
+    [pscustomobject]@{ Client = $s[0]; Api = $s[1]; State = $state }
+}
+
+function Wait-SiteProbe {
+    param([string]$SiteName, [string[]]$State, [int]$Seconds = 180)
+    $end = (Get-Date).AddSeconds($Seconds)
+    do { $p = Get-SiteProbe $SiteName; if ($p.State -in $State) { return $p }; Start-Sleep 5 } while ((Get-Date) -lt $end)
+    throw "The probe answered $($p.Client) and $($p.Api) ($($p.State)), expected: $($State -join ' or ')"
+}
+
+function Use-SqlFirewall {
+    # Opens an Azure SQL server for this computer while the block runs
+    param([string]$Subscription, [string]$ResourceGroup, [string]$Server, [scriptblock]$Do)
+    $ip = Get-MyIp
+    $rule = "/subscriptions/$Subscription/resourceGroups/$ResourceGroup/providers/Microsoft.Sql/servers/$Server/firewallRules/script-$PID"
+    $null = Invoke-Arm $rule -Method PUT -ApiVersion $script:SqlApi -Body @{ properties = @{ startIpAddress = $ip; endIpAddress = $ip } }
+    try { & $Do } finally { $null = Invoke-Arm $rule -Method DELETE -ApiVersion $script:SqlApi }
+}
+
+function Get-MyIp { (Invoke-RestMethod 'https://api.ipify.org').Trim() }
+
+function New-Secret { param([int]$Bytes = 24) 'Aa1-' + [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes($Bytes)).TrimEnd('=').Replace('+', '-').Replace('/', '_') }
+
+function New-SqlServer {
+    # An Azure SQL server whose administrator is the caller. The SQL administrator's password is random and not kept
+    param([string]$Subscription, [string]$ResourceGroup, [string]$Name, [string]$Location)
+    $path = "/subscriptions/$Subscription/resourceGroups/$ResourceGroup/providers/Microsoft.Sql/servers/$Name"
+    if (Invoke-Arm $path -ApiVersion $script:SqlApi -AllowMissing) { return }
+    $me = Invoke-Az ad, 'signed-in-user', show
+    $null = Invoke-Arm $path -Method PUT -ApiVersion $script:SqlApi -Body @{ location = $Location; tags = @{ purpose = 'test' }; properties = @{
+            administratorLogin = 'sqladmin' + (Get-Random -Maximum 99999); administratorLoginPassword = (New-Secret); minimalTlsVersion = '1.2'
+            administrators = @{ administratorType = 'ActiveDirectory'; principalType = 'User'; login = $me.userPrincipalName; sid = $me.id; tenantId = (Invoke-Az account, show, '--subscription', $Subscription).tenantId; azureADOnlyAuthentication = $false } } }
+    # App Service reaches the server through this rule
+    $null = Invoke-Arm "$path/firewallRules/AllowAllMicrosoftAzureIps" -Method PUT -ApiVersion $script:SqlApi -Body @{ properties = @{ startIpAddress = '0.0.0.0'; endIpAddress = '0.0.0.0' } }
+}
+
+function New-DatabaseUser {
+    # A user that exists only inside this database. Returns the connection string
+    param([string]$Server, [string]$Database)
+    $user = 'app' + (Get-Random -Maximum 999999); $password = New-Secret
+    $null = Invoke-Sql -Server $Server -Database $Database -Query "CREATE USER [$user] WITH PASSWORD = '$password'; ALTER ROLE db_owner ADD MEMBER [$user];"
+    "Server=tcp:$Server.database.windows.net,1433;Database=$Database;User ID=$user;Password=$password;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30"
+}
+
+function Get-StorageConnection {
+    param([string]$AccountId)
+    $key = (Invoke-Arm "$AccountId/listKeys" -Method POST -ApiVersion '2023-01-01').keys[0].value
+    "DefaultEndpointsProtocol=https;AccountName=$(($AccountId -split '/')[-1]);AccountKey=$key;EndpointSuffix=core.windows.net"
+}
+
+function New-PrivateStorage {
+    param([string]$Subscription, [string]$ResourceGroup, [string]$Name, [string]$Location)
+    $id = "/subscriptions/$Subscription/resourceGroups/$ResourceGroup/providers/Microsoft.Storage/storageAccounts/$Name"
+    if (-not (Invoke-Arm $id -ApiVersion '2023-01-01' -AllowMissing)) {
+        $null = Invoke-Az storage, account, create, '--subscription', $Subscription, '-g', $ResourceGroup, '-n', $Name, '-l', $Location, '--sku', 'Standard_LRS', '--min-tls-version', 'TLS1_2', '--allow-blob-public-access', 'false', '--https-only', 'true'
+    }
+    $id
+}
+
+function Use-Storage {
+    # Runs az storage commands against an account without putting its key on the command line
+    param([string]$Connection, [scriptblock]$Do)
+    $old = $env:AZURE_STORAGE_CONNECTION_STRING
+    $env:AZURE_STORAGE_CONNECTION_STRING = $Connection
+    try { & $Do } finally { $env:AZURE_STORAGE_CONNECTION_STRING = $old }
+}
+
+function Get-BackupFiles {
+    # Downloads the files of a manifest and checks their hashes
+    param($Manifest, [string]$Folder, [string]$StorageConnection)
+    $null = New-Item -ItemType Directory -Force $Folder
+    Use-Storage $StorageConnection {
+        foreach ($f in $Manifest.files) {
+            $null = Invoke-Az storage, blob, download, '-c', $Manifest.container, '-n', "$($Manifest.folder)/$($f.name)", '-f', "$Folder/$($f.name)"
+            if ((Get-FileHash "$Folder/$($f.name)" -Algorithm SHA256).Hash -ne $f.sha256) { throw "The hash of $($f.name) in the backup is wrong" }
+        }
+    }
+}
+
+function Stop-WithCode {
+    # 1 nothing changed, 2 failed after a change, 3 refused
+    param([int]$Code, [string]$Message)
+    [Console]::Error.WriteLine($Message)
+    exit $Code
+}
+
+Export-ModuleMember -Function *
