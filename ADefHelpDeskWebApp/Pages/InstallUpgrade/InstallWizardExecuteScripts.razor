@@ -184,8 +184,8 @@ else
             return;
         }
 
-        // A first install has no version yet, and no logs to copy
-        IsInstall = (version == "00.00.00");
+        // A first install has no logs to copy. It may have a version already, when it stopped halfway
+        IsInstall = (version == "00.00.00" || ExecuteScriptsMode == "Installing");
 
         if (!IsInstall)
         {

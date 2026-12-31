@@ -63,11 +63,6 @@ else
     string paramWizardMode = "";
     string ErrorMessage = "";
 
-    // ********************************
-    // The version this code needs is kept in one place: UpgradeGate.CodeVersion
-    string CurrentVersion = ADefHelpDeskWebApp.Upgrade.UpgradeGate.CodeVersion;
-    // ********************************
-
     protected override async Task OnInitializedAsync()
     {
         // Get database conection string
@@ -91,15 +86,19 @@ else
             return;
         }
 
-        // The database connection may be good,
-        // but the database tables are missing
+        // The database connection may be good, but the tables or the administrator
+        // may be missing, or an upgrade may be needed
         try
         {
-            var DatabaseSetUp = await IsDatabaseSetUpAsync(strDefaultConnection);
+            string version = ADefHelpDeskWebApp.Upgrade.UpgradeGate.DatabaseVersion(strDefaultConnection);
+            bool hasTables = version != "00.00.00";
+            bool hasUsers = hasTables && await context.AdefHelpDeskUsers.AnyAsync();
+            bool hasAdmin = hasUsers && await context.AdefHelpDeskUsers.AnyAsync(x => x.IsSuperUser);
 
-            if (!DatabaseSetUp)
+            paramWizardMode = ADefHelpDeskWebApp.Upgrade.WizardRules.Mode(true, version, hasUsers, hasAdmin);
+
+            if (paramWizardMode != "")
             {
-                paramWizardMode = "RUNSCRIPTS";
                 return;
             }
         }
@@ -107,45 +106,6 @@ else
         {
             // An error is not the same as "not installed": only "Try Again" is offered
             DatabaseError(ex);
-            return;
-        }
-
-        // The database connection may be good,
-        // but the Administrator account may not exist
-        try
-        {
-            var AdminExists = await AdminExistsAsync(strDefaultConnection);
-
-            if (!AdminExists)
-            {
-                paramWizardMode = "CreateAdministrator";
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            // An error is not the same as "there is no administrator"
-            DatabaseError(ex);
-            return;
-        }
-
-        // The database connection may be good,
-        // the Administrator account may exist
-        // but we need to perform an Upgrade
-        try
-        {
-            var DatabaseNeedUpgrade = await IsDatabaseNeedUpgradeAsync(strDefaultConnection);
-
-            if (DatabaseNeedUpgrade)
-            {
-                paramWizardMode = "UPGRADE";
-                return;
-            }
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = ex.Message;
-            paramWizardMode = "UPGRADE";
             return;
         }
 
@@ -164,37 +124,6 @@ else
         isInstalling = false;
     }
 
-    public async Task<bool> IsDatabaseSetUpAsync(string strDefaultConnection)
-    {
-        var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-        optionsBuilder.UseSqlServer(strDefaultConnection);
-
-        try
-        {
-            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-            {
-                // If we can get Version Number database is set up
-                var result = await context.AdefHelpDeskVersion
-                // Use AsNoTracking to disable EF change tracking
-                .AsNoTracking().FirstOrDefaultAsync();
-
-                if (result == null)
-                {
-                    return false;
-                }
-                else
-                {
-                    return true;
-                }
-            }
-        }
-        catch (Microsoft.Data.SqlClient.SqlException ex) when (ex.Number == 208)
-        {
-            // Invalid object name: the tables do not exist. Any other error goes to the caller.
-            return false;
-        }
-    }
-
     private void DatabaseError(Exception ex)
     {
         _Logger.LogError(ex, "The home page could not read the database");
@@ -202,86 +131,4 @@ else
         paramWizardMode = "INSTALL";
     }
 
-    public async Task<bool> AdminExistsAsync(string strDefaultConnection)
-    {
-        var options = new DbContextOptionsBuilder<ADefHelpDeskContext>().UseSqlServer(strDefaultConnection).Options;
-        using var context = new ADefHelpDeskContext(options);
-        return await context.AdefHelpDeskUsers.AnyAsync(x => x.IsSuperUser);
-    }
-
-    public async Task<bool> IsDatabaseNeedUpgradeAsync(string strDefaultConnection)
-    {
-        var optionsBuilder = new DbContextOptionsBuilder<ADefHelpDeskContext>();
-        optionsBuilder.UseSqlServer(strDefaultConnection);
-
-        try
-        {
-            using (var context = new ADefHelpDeskContext(optionsBuilder.Options))
-            {
-                // If we can get Version Number database is set up
-                var result = await context.AdefHelpDeskVersion
-                // Use AsNoTracking to disable EF change tracking
-                .AsNoTracking().FirstOrDefaultAsync();
-
-                if (result == null)
-                {
-                    // This should never happen...
-                    return false;
-                }
-                else
-                {
-                    // Do we need to perform an upgrade?
-                    if (ConvertToInteger(CurrentVersion) > ConvertToInteger(result.VersionNumber))
-                    {
-                        try
-                        {
-                            // Perform the upgrade
-                            return true;
-                        }
-                        catch (Exception ex)
-                        {
-                            string error = ex.Message;
-                            paramWizardMode = "UPGRADE";
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        // No upgrade needed
-                        return false;
-                    }
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            // This should never happen...
-            ErrorMessage = ex.Message;
-            return false;
-        }
-    }
-
-    // Utility
-
-    private int ConvertToInteger(string strParamVersion)
-    {
-        int intVersionNumber = 0;
-        string strVersion = strParamVersion;
-
-        // Split into parts seperated by periods
-        char[] splitchar = { '.' };
-        var strSegments = strVersion.Split(splitchar);
-
-        // Process the segments
-        int i = 0;
-        List<int> colMultiplyers = new List<int> { 10000, 100, 1 };
-        foreach (var strSegment in strSegments)
-        {
-            int intSegmentNumber = Convert.ToInt32(strSegment);
-            intVersionNumber = intVersionNumber + (intSegmentNumber * colMultiplyers[i]);
-            i++;
-        }
-
-        return intVersionNumber;
-    }
 }
