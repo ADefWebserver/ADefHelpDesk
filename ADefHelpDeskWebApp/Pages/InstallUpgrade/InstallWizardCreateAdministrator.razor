@@ -113,7 +113,7 @@
     string strSetupCode = "";
 
     // Optional: when Setup:Code is set in configuration, only someone who knows it can create the administrator
-    bool SetupCodeNeeded => !string.IsNullOrWhiteSpace(_configuration["Setup:Code"]);
+    bool SetupCodeNeeded => ADefHelpDeskWebApp.Upgrade.SetupCode.Needed(_configuration["Setup:Code"]);
 
     // Two visitors who submit the form at the same time: the second one is refused
     static readonly System.Threading.SemaphoreSlim OneAtATime = new(1, 1);
@@ -154,11 +154,11 @@
                 return;
             }
 
-            if (SetupCodeNeeded && !System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(
-                System.Text.Encoding.UTF8.GetBytes(strSetupCode.Trim()),
-                System.Text.Encoding.UTF8.GetBytes(_configuration["Setup:Code"].Trim())))
+            if (SetupCodeNeeded && !ADefHelpDeskWebApp.Upgrade.SetupCode.Matches(_configuration["Setup:Code"], strSetupCode))
             {
-                ErrorMessage = "The setup code is not correct. It is the Setup:Code value in this site's configuration.";
+                ErrorMessage = ADefHelpDeskWebApp.Upgrade.SetupCode.Usable(_configuration["Setup:Code"])
+                    ? "The setup code is not correct. It is the Setup:Code value in this site's configuration."
+                    : "The Setup:Code value in this site's configuration has only spaces. Set a real code there, then try again.";
                 return;
             }
 
