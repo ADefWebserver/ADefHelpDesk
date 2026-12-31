@@ -36,7 +36,7 @@
       "type": "securestring",
       "minLength": 12,
       "metadata": {
-        "description": "A code of your choice, at least 12 characters. The new site asks for it before it creates the administrator, so nobody else can do that first."
+        "description": "A code of your choice, at least 12 characters, not counting spaces at the start and the end. The new site asks for it before it creates the administrator, so nobody else can do that first."
       }
     },
     "BlazorSKU": {
@@ -80,7 +80,8 @@
   "variables": {
     "hostingPlanName": "[concat('ADefHelpDesk-hostingplan-', uniqueString(resourceGroup().id))]",
     "databaseCollation": "SQL_Latin1_General_CP1_CI_AS",
-    "storageAccountName": "[concat('adhd', uniqueString(resourceGroup().id))]"
+    "storageAccountName": "[concat('adhd', uniqueString(resourceGroup().id))]",
+    "setupCodeNeeds12CharactersWithoutOuterSpaces": "[if(less(length(trim(parameters('setupCode'))), 12), json('too short'), trim(parameters('setupCode')))]"
   },
   "resources": [
     {
@@ -202,7 +203,7 @@
           "appSettings": [
             {
               "name": "Setup__Code",
-              "value": "[parameters('setupCode')]"
+              "value": "[variables('setupCodeNeeds12CharactersWithoutOuterSpaces')]"
             },
             {
               "name": "SCM_COMMAND_IDLE_TIMEOUT",
