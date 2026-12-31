@@ -32,6 +32,13 @@
         "description": "The name of the website. It has to be unique."
       }
     },
+    "setupCode": {
+      "type": "securestring",
+      "minLength": 12,
+      "metadata": {
+        "description": "A code of your choice, at least 12 characters, not counting spaces at the start and the end. The new site asks for it before it creates the administrator, so nobody else can do that first."
+      }
+    },
     "BlazorSKU": {
       "type": "string",
       "allowedValues": [
@@ -48,10 +55,12 @@
       "allowedValues": [
         "0",
         "1",
-        "2",
-        "3"
+        "2"
       ],
-      "defaultValue": "0"
+      "defaultValue": "0",
+      "metadata": {
+        "description": "The size of the App Service plan: 0 is small, 1 is medium, 2 is large."
+      }
     },
     "location": {
       "type": "string",
@@ -70,17 +79,16 @@
   },
   "variables": {
     "hostingPlanName": "[concat('ADefHelpDesk-hostingplan-', uniqueString(resourceGroup().id))]",
-    "databaseEdition": "Standard",
     "databaseCollation": "SQL_Latin1_General_CP1_CI_AS",
-    "databaseServiceObjectiveName": "Standard",
-    "storageAccountName": "[concat('adhd', uniqueString(resourceGroup().id))]"
+    "storageAccountName": "[concat('adhd', uniqueString(resourceGroup().id))]",
+    "setupCodeNeeds12CharactersWithoutOuterSpaces": "[if(less(length(trim(parameters('setupCode'))), 12), json('too short'), trim(parameters('setupCode')))]"
   },
   "resources": [
     {
       "name": "[parameters('sqlServerName')]",
       "type": "Microsoft.Sql/servers",
-      "apiVersion": "2014-04-01",
-      "location": "[resourceGroup().location]",
+      "apiVersion": "2021-11-01",
+      "location": "[parameters('location')]",
       "tags": {
         "displayName": "SqlServer"
       },
@@ -93,15 +101,17 @@
         {
           "name": "[parameters('databaseName')]",
           "type": "databases",
-          "apiVersion": "2015-01-01",
-          "location": "[resourceGroup().location]",
+          "apiVersion": "2021-11-01",
+          "location": "[parameters('location')]",
           "tags": {
             "displayName": "Database"
           },
+          "sku": {
+            "name": "S0",
+            "tier": "Standard"
+          },
           "properties": {
-            "edition": "[variables('databaseEdition')]",
-            "collation": "[variables('databaseCollation')]",
-            "requestedServiceObjectiveName": "[variables('databaseServiceObjectiveName')]"
+            "collation": "[variables('databaseCollation')]"
           },
           "dependsOn": [
             "[parameters('sqlServerName')]"
@@ -111,9 +121,9 @@
               "comments": "Transparent Data Encryption",
               "name": "current",
               "type": "transparentDataEncryption",
-              "apiVersion": "2014-04-01-preview",
+              "apiVersion": "2021-11-01",
               "properties": {
-                "status": "Enabled"
+                "state": "Enabled"
               },
               "dependsOn": [
                 "[parameters('databaseName')]"
@@ -123,9 +133,8 @@
         },
         {
           "name": "AllowAllMicrosoftAzureIps",
-          "type": "firewallrules",
-          "apiVersion": "2014-04-01",
-          "location": "[resourceGroup().location]",
+          "type": "firewallRules",
+          "apiVersion": "2021-11-01",
           "properties": {
             "endIpAddress": "0.0.0.0",
             "startIpAddress": "0.0.0.0"
@@ -157,18 +166,18 @@
     {
       "name": "[variables('hostingPlanName')]",
       "type": "Microsoft.Web/serverfarms",
-      "location": "[resourceGroup().location]",
-      "apiVersion": "2014-06-01",
+      "location": "[parameters('location')]",
+      "apiVersion": "2022-03-01",
       "dependsOn": [],
       "tags": {
         "displayName": "Blazor"
       },
-      "properties": {
-        "name": "[variables('hostingPlanName')]",
-        "sku": "[parameters('BlazorSKU')]",
-        "workerSize": "[parameters('BlazorWorkerSize')]",
-        "numberOfWorkers": 1
-      }
+      "sku": {
+        "name": "[concat(take(parameters('BlazorSKU'), 1), string(add(int(parameters('BlazorWorkerSize')), 1)))]",
+        "tier": "[parameters('BlazorSKU')]",
+        "capacity": 1
+      },
+      "properties": {}
     },
     {
       "apiVersion": "2018-02-01",
@@ -190,7 +199,17 @@
         "siteConfig": {
           "webSocketsEnabled": true,
           "netFrameworkVersion": "v11.0",
-          "alwaysOn": true
+          "alwaysOn": true,
+          "appSettings": [
+            {
+              "name": "Setup__Code",
+              "value": "[variables('setupCodeNeeds12CharactersWithoutOuterSpaces')]"
+            },
+            {
+              "name": "SCM_COMMAND_IDLE_TIMEOUT",
+              "value": "1800"
+            }
+          ]
         }
       },
       "resources": [
@@ -230,5 +249,15 @@
         }
       ]
     }
-  ]
+  ],
+  "outputs": {
+    "siteUrl": {
+      "type": "string",
+      "value": "[concat('https://', reference(resourceId('Microsoft.Web/sites', parameters('BlazorWebsiteName')), '2018-02-01').defaultHostName)]"
+    },
+    "sqlServerFqdn": {
+      "type": "string",
+      "value": "[reference(resourceId('Microsoft.Sql/servers', parameters('sqlServerName')), '2021-11-01').fullyQualifiedDomainName]"
+    }
+  }
 }
