@@ -809,9 +809,12 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                         try
                         {
                             #region **** Update Task record 
-                            objAdefHelpDeskTasks = (from task in context.AdefHelpDeskTasks
-                                                    where task.TaskId == objTask.taskId
-                                                    select task).FirstOrDefault();
+                            // The row stays locked from here to the commit. Without that, two people who save at the
+                            // same moment both pass the check below, and the first change is lost.
+                            using var transaction = context.Database.BeginTransaction();
+                            objAdefHelpDeskTasks = context.AdefHelpDeskTasks
+                                .FromSqlInterpolated($"SELECT * FROM ADefHelpDesk_Tasks WITH (UPDLOCK) WHERE TaskID = {objTask.taskId}")
+                                .FirstOrDefault();
 
                             if (objAdefHelpDeskTasks != null)
                             {
@@ -845,6 +848,7 @@ namespace ADefHelpDeskWebApp.Controllers.InternalApi
                                 objAdefHelpDeskTasks.RequesterUserId = Utility.CastNullableIntegerToPossibleNegativeOneInteger(objTask.requesterUserId);
 
                                 context.SaveChanges();
+                                transaction.Commit();
                                 #endregion
 
                                 // Notify Assigned users of ticket being assigned to them

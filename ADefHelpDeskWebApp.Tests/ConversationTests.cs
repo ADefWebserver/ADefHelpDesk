@@ -8,6 +8,7 @@ using ADefHelpDeskWebApp.NextGen.Knowledge;
 using ADefHelpDeskWebApp.NextGen.Staff;
 using AdefHelpDeskBase.Models;
 using AdefHelpDeskBase.Models.DataContext;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.AI;
 
@@ -59,6 +60,43 @@ public class ConversationTests(SqlServerFixture sql)
         };
 
         return Uploads(h).UpdateTaskMethod(h.Db, "http://localhost/", TestPaths.ContentRoot, task, h.StaffUser.Username, h.StaffUser.UserId, true);
+    }
+
+    [Fact]
+    public async Task Two_staff_who_save_a_ticket_at_the_same_moment_do_not_overwrite_each_other()
+    {
+        var h = await new NextGenHarness(await sql.CreateDatabaseAsync(), sql.StorageConnection).SetUpAsync(false);
+        var ticket = TestData.AddTicket(h.Db, h.Customer.UserId);
+
+        await using var first = new SqlConnection(h.Db);
+        await first.OpenAsync();
+
+        // As on Azure SQL, where a reader does not wait for a writer
+        await new SqlCommand("ALTER DATABASE CURRENT SET READ_COMMITTED_SNAPSHOT ON WITH ROLLBACK IMMEDIATE", first).ExecuteNonQueryAsync();
+
+        // The first person's change is written but not committed yet
+        await using var transaction = (SqlTransaction)await first.BeginTransactionAsync();
+        await new SqlCommand($"UPDATE ADefHelpDesk_Tasks SET Status = 'Active' WHERE TaskID = {ticket.TaskId}", first, transaction).ExecuteNonQueryAsync();
+
+        var second = Task.Run(() => StaffUpdate(h, ticket, "On Hold", -1));
+
+        // Commit when the second person's save waits for the first
+        await using (var watch = new SqlConnection(h.Db))
+        {
+            await watch.OpenAsync();
+            for (int i = 0; i < 100 && !second.IsCompleted; i++)
+            {
+                if ((int)(await new SqlCommand($"SELECT COUNT(*) FROM sys.dm_exec_requests WHERE blocking_session_id = {first.ServerProcessId}", watch).ExecuteScalarAsync())! > 0) { break; }
+                await Task.Delay(100);
+            }
+        }
+        await transaction.CommitAsync();
+
+        var result = await second;
+
+        Assert.False(result.Success);
+        Assert.Contains("changed by someone else", result.StatusMessage);
+        Assert.Equal("Active", (await h.Ticket(ticket.TaskId)).Status);
     }
 
     // ---- Conversation in a given state -----------------------------------------
