@@ -4,7 +4,7 @@ An AI agent backs up the live help desk on Azure, rehearses the upgrade to versi
 
 | | |
 |---|---|
-| Status | In progress since 2026-12-30. Tasks 1 to 7 and 9 to 14 are done: the clone was upgraded, tested in both modes, taken back to version 5 and upgraded again. The live site is not changed yet. Results are written under each task in section 13 |
+| Status | In progress since 2026-12-30. Tasks 1 to 7, 9 to 14, 17 and 18 are done: the clone was upgraded, tested in both modes, taken back to version 5 and upgraded again, and **the live site runs version 6 since 2026-12-31**. Still open: the short test on the live site (task 19), the clean-up (task 20) and the open points under tasks 8, 15 and 16. Results are written under each task in section 13 |
 | Applies to | ADefHelpDesk 6 (`06.00.00`), .NET 11, Azure App Service (Windows), Azure SQL |
 | Reader | A developer or an AI agent who has not seen the discussion behind it |
 | Notation | A claim about existing code links to the file that shows it, or is marked **(assumed)**. "Checked" means it was looked up in Azure, read-only, on 2026-12-30 |
