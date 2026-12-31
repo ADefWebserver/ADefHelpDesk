@@ -36,6 +36,9 @@ try {
     }
     $settings = Get-SiteSettings $path appsettings
     if ($settings['WEBSITE_RUN_FROM_PACKAGE']) { Stop-WithCode 3 'Refused: WEBSITE_RUN_FROM_PACKAGE is set, so the site folder is read-only' }
+    # Azure refuses a package while the site is linked to a branch (sites made with Deploy to Azure)
+    $source = (Invoke-Arm "$path/config/web").properties.scmType
+    if ($source -and $source -notin 'None', 'OneDeploy', 'ZipDeploy') { Stop-WithCode 3 "Refused: the site is linked to source control ($source). Use Sync in the Deployment Center, or disconnect it first" }
     $inService = (Get-SiteSettings $path connectionstrings)['DefaultConnection']
     $adopt = ''
     if (-not $inService) {
