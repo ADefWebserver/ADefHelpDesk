@@ -11,7 +11,7 @@ param(
     [Parameter(Mandatory)][string]$ResourceGroup,
     [Parameter(Mandatory)][string]$SiteName,
     [switch]$AdoptConnectionString,
-    [string]$LogStorageAccountId = '',
+    [ValidatePattern('^(/subscriptions/[^/]+/resourceGroups/[^/]+/providers/Microsoft.Storage/storageAccounts/[^/]+)?$')][string]$LogStorageAccountId = '',
     [ValidatePattern('^([A-Za-z][A-Za-z0-9]*)?$')][string]$LogTablePrefix = '',
     [string]$ManifestPath = '',
     [switch]$AllowLive
@@ -45,6 +45,8 @@ try {
     if (git -C $root status --porcelain --untracked-files=no) { Stop-WithCode 3 'Refused: there are changes that are not committed' }
     if (git -C $root status --porcelain -- ADefHelpDeskWebApp AdefHelpDesk.ServiceDefaults) { Stop-WithCode 3 'Refused: there are new files in the app that are not committed' }
     if (-not (git -C $root branch -r --contains HEAD)) { Stop-WithCode 3 'Refused: this commit is not on GitHub' }
+    # Read before anything is changed: a wrong id must not leave a stopped site
+    $logConnection = if ($LogStorageAccountId) { Get-StorageConnection $LogStorageAccountId } else { '' }
     if (-not $PSCmdlet.ShouldProcess($SiteName, "Deploy commit $(git -C $root rev-parse --short HEAD)")) { exit 0 }
 
     $step = 'Publish'
@@ -67,7 +69,7 @@ try {
     $step = 'Configuration'
     $cs = @{}
     if ($adopt) { $cs.DefaultConnection = @{ value = $adopt; type = 'SQLAzure' } }
-    if ($LogStorageAccountId) { $cs.LogTables = @{ value = (Get-StorageConnection $LogStorageAccountId); type = 'Custom' } }
+    if ($logConnection) { $cs.LogTables = @{ value = $logConnection; type = 'Custom' } }
     if ($cs.Count) { Set-SiteSettings $path connectionstrings $cs }
     if ($LogTablePrefix) { Set-SiteSettings $path appsettings @{ LogTablePrefix = $LogTablePrefix } }
     $null = Invoke-Arm "$path/config/web" -Method PATCH -Body @{ properties = @{ netFrameworkVersion = 'v11.0' } }
