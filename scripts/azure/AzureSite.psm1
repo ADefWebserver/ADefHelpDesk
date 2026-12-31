@@ -18,7 +18,8 @@ function Get-Token {
     param([string]$Resource = 'https://management.azure.com/')
     if (-not $script:Token[$Resource] -or $script:Token[$Resource].Until -lt (Get-Date)) {
         $t = Invoke-Az account, get-access-token, '--resource', $Resource
-        $script:Token[$Resource] = @{ Value = $t.accessToken; Until = (Get-Date).AddMinutes(20) }
+        # az may return a token from its cache that is about to end: with less than 5 minutes left it gets a new one
+        $script:Token[$Resource] = @{ Value = $t.accessToken; Until = [DateTimeOffset]::FromUnixTimeSeconds($t.expires_on).LocalDateTime.AddMinutes(-3) }
     }
     $script:Token[$Resource].Value
 }
