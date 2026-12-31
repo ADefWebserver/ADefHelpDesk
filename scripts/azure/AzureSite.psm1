@@ -60,23 +60,49 @@ function Get-SiteSettings {
 }
 
 function Set-SiteSettings {
-    # Adds or replaces values and keeps the others
-    param([string]$SitePath, [ValidateSet('appsettings', 'connectionstrings')][string]$Kind, [hashtable]$Values)
-    $all = Get-SiteSettings $SitePath $Kind
+    # Adds or replaces values and keeps the others. -Replace removes the others
+    param([string]$SitePath, [ValidateSet('appsettings', 'connectionstrings')][string]$Kind, [System.Collections.IDictionary]$Values, [switch]$Replace)
+    $all = if ($Replace) { @{} } else { Get-SiteSettings $SitePath $Kind }
     foreach ($k in $Values.Keys) { $all[$k] = $Values[$k] }
     $null = Invoke-Arm "$SitePath/config/$Kind" -Method PUT -Body @{ properties = $all }
 }
 
 function Invoke-Kudu {
-    param([string]$SiteName, [string]$Path, [string]$Method = 'GET', [string]$OutFile, $Body, [switch]$AllowMissing)
+    param([string]$SiteName, [string]$Path, [string]$Method = 'GET', [string]$OutFile, [string]$InFile, $Body, [switch]$AllowMissing)
     $a = @{ Uri = "https://$SiteName.scm.azurewebsites.net/api/$Path"; Method = $Method; Headers = @{ Authorization = "Bearer $(Get-Token)" }; SkipHttpErrorCheck = $true; StatusCodeVariable = 'status' }
     if ($OutFile) { $a.Remove('SkipHttpErrorCheck'); $a.OutFile = $OutFile }
     if ($null -ne $Body) { $a.Body = $Body; $a.Headers['If-Match'] = '*' }
+    if ($InFile) { $a.InFile = $InFile; $a.Headers['If-Match'] = '*' }
     $r = Invoke-RestMethod @a
     if ($OutFile) { return }
     if ($AllowMissing -and $status -eq 404) { return $null }
     if ($status -ge 400) { throw "Kudu $Method $Path answered $status" }
     $r
+}
+
+function ConvertTo-KuduPath { param([string]$Folder) (($Folder -split '/') | ForEach-Object { [Uri]::EscapeDataString($_) }) -join '/' }
+
+function Test-SiteFolder {
+    # Whether a folder below C:\home exists on the site
+    param([string]$SiteName, [string]$Folder)
+    $r = Invoke-WebRequest -Uri "https://$SiteName.scm.azurewebsites.net/api/vfs/$(ConvertTo-KuduPath $Folder)/" -Headers @{ Authorization = "Bearer $(Get-Token)" } -SkipHttpErrorCheck
+    if ($r.StatusCode -eq 404) { return $false }
+    if ($r.StatusCode -ge 400) { throw "Reading the folder $Folder answered $($r.StatusCode)" }
+    $true
+}
+
+function Resolve-UploadFolder {
+    # Where an upload path of the app is: Kind 'wwwroot' (part of wwwroot.zip), 'home' (a folder of its own) or 'unsupported'.
+    # Folder is the path below C:\home, with / between the parts. Only C:\home (or D:\home) can be read, and only it is kept by App Service
+    param([string]$Path)
+    $p = ("$Path".Trim() -replace '/', '\') -replace '\\{2,}', '\'
+    $kind = 'unsupported'; $folder = ''
+    if ($p -match '^[CD]:\\home\\(.+?)\\?$' -and $p -notmatch '(^|\\)\.{1,2}(\\|$)') {
+        $folder = $Matches[1] -replace '\\', '/'
+        # 'site' holds wwwroot: putting it back would undo the deployment
+        $kind = if ($folder -match '^site/wwwroot(/|$)') { 'wwwroot' } elseif ($folder -eq 'site') { 'unsupported' } else { 'home' }
+    }
+    [pscustomobject]@{ Path = $Path; Kind = $kind; Folder = $folder }
 }
 
 function Get-SiteFile {
@@ -192,11 +218,33 @@ function Get-StorageConnection {
     "DefaultEndpointsProtocol=https;AccountName=$(($AccountId -split '/')[-1]);AccountKey=$key;EndpointSuffix=core.windows.net"
 }
 
+function Get-StorageProblem {
+    # Why an existing storage account may not be used, or nothing. Turning public access off for the account also closes every container in it.
+    # With -Site, the account must carry the tag site=<name>: then no other site uses it
+    param([string]$AccountId, [string]$Site = '', [switch]$AllowMissing)
+    $name = ($AccountId -split '/')[-1]
+    $account = Invoke-Arm $AccountId -ApiVersion '2023-01-01' -AllowMissing
+    if (-not $account) { if (-not $AllowMissing) { "storage account $name does not exist" }; return }
+    if ($account.properties.PSObject.Properties['allowBlobPublicAccess']?.Value -ne $false) { return "storage account $name allows public access to blobs. Turn off 'Allow Blob anonymous access' in its configuration, or use another account" }
+    if ($Site -and $account.PSObject.Properties['tags']?.Value.PSObject.Properties['site']?.Value -ne $Site) { return "storage account $name does not have the tag site=$Site, so it may belong to another site" }
+}
+
+function Get-AccountNames {
+    # The storage accounts that are named in connection strings or addresses, in lower case
+    param([string[]]$Text)
+    @(foreach ($t in $Text) {
+            foreach ($x in [regex]::Matches("$t", 'AccountName=([a-z0-9]+)|://([a-z0-9]+)(?:-secondary)?\.(?:blob|table|queue|file|dfs)\.', 'IgnoreCase')) { ($x.Groups[1].Value + $x.Groups[2].Value).ToLowerInvariant() }
+        }) | Sort-Object -Unique
+}
+
 function New-PrivateStorage {
-    param([string]$Subscription, [string]$ResourceGroup, [string]$Name, [string]$Location)
+    param([string]$Subscription, [string]$ResourceGroup, [string]$Name, [string]$Location, [string]$Site = '')
     $id = "/subscriptions/$Subscription/resourceGroups/$ResourceGroup/providers/Microsoft.Storage/storageAccounts/$Name"
+    $problem = Get-StorageProblem $id -Site $Site -AllowMissing
+    if ($problem) { throw $problem }
     if (-not (Invoke-Arm $id -ApiVersion '2023-01-01' -AllowMissing)) {
-        $null = Invoke-Az storage, account, create, '--subscription', $Subscription, '-g', $ResourceGroup, '-n', $Name, '-l', $Location, '--sku', 'Standard_LRS', '--min-tls-version', 'TLS1_2', '--allow-blob-public-access', 'false', '--https-only', 'true'
+        $tags = if ($Site) { '--tags', 'purpose=test', "site=$Site" } else { @() }
+        $null = Invoke-Az (@('storage', 'account', 'create') + $tags + @( '--subscription', $Subscription, '-g', $ResourceGroup, '-n', $Name, '-l', $Location, '--sku', 'Standard_LRS', '--min-tls-version', 'TLS1_2', '--allow-blob-public-access', 'false', '--https-only', 'true'))
     }
     $id
 }
@@ -219,6 +267,53 @@ function Get-BackupFiles {
             if ((Get-FileHash "$Folder/$($f.name)" -Algorithm SHA256).Hash -ne $f.sha256) { throw "The hash of $($f.name) in the backup is wrong" }
         }
     }
+}
+
+function ConvertTo-Utc {
+    # Azure sends some times without a zone: they are UTC
+    param($Value)
+    $d = [DateTime]$Value
+    if ($d.Kind -eq 'Unspecified') { [DateTime]::SpecifyKind($d, 'Utc') } else { $d.ToUniversalTime() }
+}
+
+function Get-SiteModified { param([string]$SitePath) ConvertTo-Utc (Invoke-Arm $SitePath).properties.lastModifiedTimeUtc }
+
+function Get-RunSinceStop {
+    # Why a site may have run since a backup, or nothing when it stayed stopped. The activity log shows a start after up to
+    # 20 minutes. A start also changes the modification time of the site at once, so a fresh change means: wait
+    param([string]$Subscription, [string]$SitePath, $StoppedUtc, $ModifiedUtc)
+    $site = (Invoke-Arm $SitePath).properties
+    if ($site.state -ne 'Stopped') { return 'the site is not stopped' }
+    $from = ConvertTo-Utc $StoppedUtc; $now = [DateTime]::UtcNow
+    $filter = "eventTimestamp ge '$($from.ToString('yyyy-MM-ddTHH:mm:ssZ'))' and eventTimestamp le '$($now.AddMinutes(5).ToString('yyyy-MM-ddTHH:mm:ssZ'))' and resourceUri eq '$SitePath'"
+    $uri = "https://management.azure.com/subscriptions/$Subscription/providers/Microsoft.Insights/eventtypes/management/values?api-version=2015-04-01&`$filter=$([Uri]::EscapeDataString($filter))"
+    while ($uri) {
+        $page = Invoke-RestMethod -Uri $uri -Headers @{ Authorization = "Bearer $(Get-Token)" }
+        foreach ($e in $page.value) {
+            # The filter has no fractions of a second
+            if ($e.operationName.value -match '/(start|restart|slotsswap)/action$|^(Start|Restart)WebSite$' -and $e.status.value -ne 'Failed' -and (ConvertTo-Utc $e.eventTimestamp) -ge $from.AddSeconds(-1)) {
+                return "the site was started again at $((ConvertTo-Utc $e.eventTimestamp).ToString('HH:mm:ss')) UTC"
+            }
+        }
+        $uri = $page.PSObject.Properties['nextLink']?.Value
+    }
+    $modified = ConvertTo-Utc $site.lastModifiedTimeUtc
+    if ([Math]::Abs(($modified - (ConvertTo-Utc $ModifiedUtc)).TotalSeconds) -gt 1 -and ($now - $modified).TotalMinutes -lt 20) {
+        "the site was changed at $($modified.ToString('HH:mm:ss')) UTC, and Azure may not show yet whether it was started. Try again after $($modified.AddMinutes(20).ToString('HH:mm')) UTC, or make a new backup"
+    }
+}
+
+function Protect-AppSettings {
+    # The text of an appsettings file for a clone: no connection string and no AI key of the live site
+    param([string]$Json, [string]$Database, [string]$LogTables)
+    $j = $Json | ConvertFrom-Json -AsHashtable
+    # .NET ignores case in these names, and also reads 'A:B' as a single name
+    foreach ($k in @($j.Keys)) {
+        if ($k -match '^(ConnectionStrings(:.*)?|Ai:ApiKey)$') { $j.Remove($k) }
+        elseif ($k -eq 'Ai' -and $j[$k] -is [System.Collections.IDictionary]) { foreach ($n in @($j[$k].Keys)) { if ($n -eq 'ApiKey') { $j[$k].Remove($n) } } }
+    }
+    $j['ConnectionStrings'] = [ordered]@{ DefaultConnection = $Database; LogTables = $LogTables }
+    $j | ConvertTo-Json -Depth 20
 }
 
 function Stop-WithCode {

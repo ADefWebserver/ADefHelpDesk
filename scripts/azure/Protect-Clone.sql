@@ -1,5 +1,5 @@
--- Makes a copy of a help desk database harmless: no real addresses, no live storage, no social sign-in.
--- Parameters: @mailbox, @domain (the owner's address in two parts), @storage (the copy's own storage, or empty), @siteUrl.
+-- Makes a copy of a help desk database harmless: no real addresses, no live storage for attachments or logs, no mail server, no AI key, no social sign-in.
+-- Parameters: @mailbox, @domain (the owner's address in two parts), @storage (the copy's own storage account, for attachments and logs), @siteUrl.
 -- Running it twice changes nothing.
 SET XACT_ABORT ON;
 BEGIN TRANSACTION;
@@ -22,7 +22,10 @@ IF OBJECT_ID('dbo.ADefHelpDesk_Outbox') IS NOT NULL
 
 UPDATE ADefHelpDesk_Settings SET SettingValue = '[TEST CLONE] ' + SettingValue
 WHERE SettingName = 'ApplicationName' AND LEFT(SettingValue, 12) <> '[TEST CLONE]';
-UPDATE ADefHelpDesk_Settings SET SettingValue = @storage WHERE SettingName = 'AzureStorageConnection';
+UPDATE ADefHelpDesk_Settings SET SettingValue = @storage WHERE SettingName IN ('AzureStorageConnection', 'LogStorageConnection');
+-- The test email goes to the from-address, which no other rule covers. The owner enters a mail server for the tests
+UPDATE ADefHelpDesk_Settings SET SettingValue = '' WHERE SettingName IN ('SMTPServer', 'SMTPUserName', 'SMTPPassword', 'Ai:ApiKey');
+UPDATE ADefHelpDesk_Settings SET SettingValue = @mailbox + '+from@' + @domain WHERE SettingName = 'SMTPFromEmail';
 UPDATE ADefHelpDesk_Settings SET SettingValue = @siteUrl WHERE SettingName = 'NextGen:PublicBaseUrl';
 UPDATE ADefHelpDesk_Settings SET SettingValue = ''
 WHERE SettingName IN ('Authentication:Google:ClientId', 'Authentication:Google:ClientSecret', 'Authentication:Microsoft:ClientId', 'Authentication:Microsoft:ClientSecret');

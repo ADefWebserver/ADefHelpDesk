@@ -26,17 +26,20 @@ Values used below: `<sub>` subscription, `<live-rg>` and `<live-site>`, `<clone-
 | 1.1 | Agent | `./scripts/azure/Get-SiteState.ps1 -Subscription <sub> -ResourceGroup <live-rg> -SiteName <live-site>` |
 | 1.2 | Agent | `./scripts/azure/Backup-Site.ps1 -Subscription <sub> -ResourceGroup <live-rg> -SiteName <live-site> -BackupResourceGroup <backup-rg> -BackupStorageAccount <backupstore> -BackupSqlServer <backup-sql> -Location <region>` |
 
-The backup exports the database to a `.bacpac`, imports that file as a new database (the **database copy**), and compares the row counts. It ends with the path of `manifest.json`. It holds personal data and secrets: keep the storage account private.
+The backup exports the database to a `.bacpac`, imports that file as a new database (the **database copy**), and compares the row counts. It ends with the path of `manifest.json`. It holds personal data and secrets: keep the storage account private. An existing account is refused unless public blob access is turned off for it.
+
+Uploads on disk are saved from every folder below `C:\home` that attachments use. The script refuses, before it stops the site, when attachments are in another folder or in one that no longer exists. To go on without those files, the **owner** decides, and the agent names the folders with `-IgnoreUploadFolder`.
 
 ## 2. Clone
 
 | Step | Who | Action |
 |---|---|---|
 | 2.1 | Agent | `./scripts/azure/New-TestSite.ps1 -Subscription <sub> -ResourceGroup <clone-rg> -SiteName <clone-site> -Location <region> -AllowedIp <agent-ip>,<owner-ip> -ExpiresOn <date> -Runtime <runtime in the manifest>` |
-| 2.2 | Agent | `./scripts/azure/Restore-Site.ps1 -Subscription <sub> -ResourceGroup <clone-rg> -SiteName <clone-site> -ManifestPath <manifest> -CloneDatabase <clone-db> -OwnerMailbox <name> -OwnerDomain <domain>` |
+| 2.2 | Agent | `./scripts/azure/Restore-Site.ps1 -Subscription <sub> -ResourceGroup <clone-rg> -SiteName <clone-site> -ManifestPath <manifest> -CloneDatabase <clone-db> -CloneStorageAccountId <id shown by 2.1> -OwnerMailbox <name> -OwnerDomain <domain>` |
 | 2.3 | **Owner** | Signs in to the clone, which runs version 5, and creates the Super Administrator `t-admin` in **User Manager** |
+| 2.4 | **Owner** | Enters a mail server for the tests on the **Email** page (`/emailadmin`), with an own from-address. Until then the clone sends no email |
 
-Step 2.2 replaces every email address with `<name>+...@<domain>` and starts the clone only when nothing in it points to the live site.
+Step 2.2 replaces every email address with `<name>+...@<domain>` and starts the clone only when nothing in it points to the live site. The clone gets its own storage account for attachments and logs (a clone of version 6 starts with empty logs), and no mail server, AI key or social sign-in. The script lists the App Service settings it did not copy. The storage account needs the tag `site=<clone-site>`: `New-TestSite.ps1` sets it. For a clone made with an older version of the script, add the tag by hand after checking that no other site uses the account.
 
 ## 3. Upgrade
 
@@ -57,7 +60,11 @@ If a step of the wizard fails, nothing was deleted. Correct the cause and start 
 | 4.2 | Agent | On a clone: step 2.2 again, with a new `<clone-db>`. On the live site: `./scripts/azure/Restore-Site.ps1 -Subscription <sub> -ResourceGroup <live-rg> -SiteName <live-site> -ManifestPath <manifest> -AllowLive` |
 | 4.3 | Agent | For the next upgrade, add `-LogTablePrefix Up<yyyyMMddHHmm>` to step 3.1 |
 
-After going back, the live site uses the **database copy**. Do not delete it.
+Going back puts back the database, the files, the App Service settings and the attachments that are missing. Attachments that are newer than the backup stay. The settings from before are kept in the backup as `config-before-restore-<time>.json`. Security settings that changed since the backup, such as access restrictions, are not touched: the script lists them, and the owner decides.
+
+After going back, the live site uses a new database on `<backup-sql>`, named `<database copy>-back-<time>`. Do not delete it. The database copy itself stays unchanged, so the same manifest can be used again.
+
+When the key of the attachment storage has changed since the backup, the script stops before it changes anything. Correct the key, or go back without the attachments with `-SkipAttachments`.
 
 ## 5. Going live
 
@@ -67,7 +74,7 @@ Only when the clone and a fresh site have passed.
 |---|---|---|
 | 5.1 | **Owner** | Approves, in this session |
 | 5.2 | Agent | Step 1.2 with `-StopSite`. The site stays stopped |
-| 5.3 | Agent | Step 3.1 for the live site, with `-AdoptConnectionString -AllowLive -ManifestPath <manifest of 5.2>`. The manifest may be at most 4 hours old |
+| 5.3 | Agent | Step 3.1 for the live site, with `-AdoptConnectionString -AllowLive -ManifestPath <manifest of 5.2>`. The manifest may be at most 4 hours old, and the site must have stayed stopped since. If the site was changed in the last 20 minutes, the script asks to wait, because Azure shows a start only after a while |
 | 5.4 | **Owner** | Steps 3.2 and 3.3 |
 | 5.5 | Agent | Step 3.4, then the short test (set L) |
 
@@ -77,4 +84,4 @@ Only when the clone and a fresh site have passed.
 |---|---|---|
 | 6.1 | **Owner** | Approves the deletion of each named resource group |
 | 6.2 | Agent | Deletes them, and the clone databases on `<backup-sql>` |
-| 6.3 | Agent | Deletes the backup group 30 days later, unless the site went back to version 5 |
+| 6.3 | Agent | Deletes the backup group 30 days later, unless the site went back to version 5: then its database is there |

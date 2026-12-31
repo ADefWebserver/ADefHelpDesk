@@ -17,6 +17,7 @@ param(
     [string]$Sku = 'B1',
     [string]$SqlServer = ''    # creates this Azure SQL server when it is missing, and an empty database <site>-db on it
 )
+$ErrorActionPreference = 'Stop'    # the module's own setting does not reach this script
 Import-Module "$PSScriptRoot/AzureSite.psm1" -Force
 $changed = $false
 try {
@@ -28,6 +29,9 @@ try {
     $existing = Invoke-Arm $group -ApiVersion '2021-04-01' -AllowMissing
     if ($existing -and $existing.PSObject.Properties['tags']?.Value.PSObject.Properties['purpose']?.Value -ne 'test') { Stop-WithCode 3 "Refused: resource group $ResourceGroup exists and is not marked purpose=test" }
     if (Invoke-Arm $site -AllowMissing) { Stop-WithCode 3 "Refused: site $SiteName exists already" }
+    $account = ('st' + ($SiteName.ToLowerInvariant() -replace '[^a-z0-9]')).PadRight(24).Substring(0, 24).Trim()
+    $problem = Get-StorageProblem "$group/providers/Microsoft.Storage/storageAccounts/$account" -Site $SiteName -AllowMissing
+    if ($problem) { Stop-WithCode 3 "Refused: $problem" }
     if (-not $PSCmdlet.ShouldProcess("$ResourceGroup/$SiteName in $Location", "Create a $Sku test site")) { exit 0 }
 
     $changed = $true
@@ -36,7 +40,7 @@ try {
     $plan = "$group/providers/Microsoft.Web/serverfarms/$SiteName-plan"
     $null = Invoke-Arm $plan -Method PUT -Body @{ location = $Location; tags = $tags; sku = @{ name = $Sku; capacity = 1 }; properties = @{} }
 
-    $storage = New-PrivateStorage $sub $ResourceGroup (('st' + ($SiteName -replace '[^a-z0-9]')).PadRight(24).Substring(0, 24).Trim()) $Location
+    $storage = New-PrivateStorage $sub $ResourceGroup $account $Location -Site $SiteName
 
     # The restriction is part of the site from its first second. The SCM site uses the same rules
     $n = 100
@@ -55,6 +59,6 @@ try {
             Set-SiteSettings $site connectionstrings @{ DefaultConnection = @{ value = (New-DatabaseUser $SqlServer $db); type = 'SQLAzure' } }
         }
     }
-    Write-Output "Created $SiteName (stopped, $Runtime, $($AllowedIp.Count) allowed addresses). Storage: $(($storage -split '/')[-1])"
+    Write-Output "Created $SiteName (stopped, $Runtime, $($AllowedIp.Count) allowed addresses). Storage account id: $storage"
 }
 catch { Stop-WithCode $(if ($changed) { 2 } else { 1 }) "$($_.Exception.Message)`n$($_.ScriptStackTrace)" }

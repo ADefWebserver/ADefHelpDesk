@@ -16,8 +16,9 @@ param(
     [string]$ManifestPath = '',
     [switch]$AllowLive
 )
+$ErrorActionPreference = 'Stop'    # the module's own setting does not reach this script
 Import-Module "$PSScriptRoot/AzureSite.psm1" -Force
-$changed = $false; $temp = $null; $step = 'Safety checks'
+$changed = $false; $temp = $null; $live = $false; $step = 'Safety checks'
 $root = (Resolve-Path "$PSScriptRoot/../..").Path
 try {
     # Step 1
@@ -25,13 +26,16 @@ try {
     $path = Get-SitePath $sub $ResourceGroup $SiteName
     $temp = Join-Path ([IO.Path]::GetTempPath()) "adhd-$(New-Guid)"; $null = New-Item -ItemType Directory $temp
     if (-not (Test-TestSite $path)) {
+        $live = $true
         if (-not $AllowLive) { Stop-WithCode 3 "Refused: $SiteName has no tag purpose=test. Use -AllowLive and -ManifestPath for a live site" }
         if (-not $ManifestPath) { Stop-WithCode 3 'Refused: -AllowLive needs -ManifestPath' }
         $m = Get-Content $ManifestPath -Raw | ConvertFrom-Json
         if ($m.site -ne $SiteName) { Stop-WithCode 3 "Refused: the manifest is of another site" }
         if (-not $m.siteStopped) { Stop-WithCode 3 'Refused: the backup was taken while the site was running' }
         if (([DateTime]::UtcNow - ([DateTime]$m.takenUtc).ToUniversalTime()).TotalHours -gt 4) { Stop-WithCode 3 'Refused: the backup is older than 4 hours' }
-        if ((Invoke-Arm $path).properties.state -ne 'Stopped') { Stop-WithCode 3 'Refused: the site was started again after the backup' }
+        if (-not $m.PSObject.Properties['stoppedUtc']?.Value) { Stop-WithCode 3 'Refused: the manifest does not say when the site was stopped. Make a new backup' }
+        $ran = Get-RunSinceStop $sub $path $m.stoppedUtc $m.siteModifiedUtc
+        if ($ran) { Stop-WithCode 3 "Refused: $ran" }
         try { Get-BackupFiles $m "$temp/backup" (Get-StorageConnection "/subscriptions/$sub/resourceGroups/$($m.backupGroup)/providers/Microsoft.Storage/storageAccounts/$($m.storageAccount)") } catch { Stop-WithCode 3 "Refused: $($_.Exception.Message)" }
     }
     $settings = Get-SiteSettings $path appsettings
@@ -67,6 +71,8 @@ try {
         if ($f.Name -like 'PrivacyStatement*') { $privacyEdited = $true } else { $keep[$f.Name] = $now }
     }
 
+    # Publishing takes minutes: look again right before the first change
+    if ($live) { $ran = Get-RunSinceStop $sub $path $m.stoppedUtc $m.siteModifiedUtc; if ($ran) { Stop-WithCode 3 "Refused: $ran" } }
     $changed = $true; $step = 'Stop'
     $null = Invoke-Arm "$path/stop" -Method POST
     $step = 'Configuration'

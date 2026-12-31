@@ -13,6 +13,7 @@ param(
     [string]$SqlResourceGroup = '',    # only for a database on Azure SQL
     [string]$OutFile = "TestResults/azure/$SiteName/state.json"
 )
+$ErrorActionPreference = 'Stop'    # the module's own setting does not reach this script
 Import-Module "$PSScriptRoot/AzureSite.psm1" -Force
 try {
     $sub = Resolve-Subscription $Subscription
@@ -44,7 +45,12 @@ try {
                 foreach ($r in (Invoke-Sql @sql -Query "SELECT SettingName, SettingValue FROM ADefHelpDesk_Settings WHERE SettingName IN ('StorageFileType', 'FileUploadPath', 'NextGen:Enabled')")) { $state.database[$r.SettingName] = $r.SettingValue }
             }
         }
-        if ($SqlResourceGroup) { Use-SqlFirewall $sub $SqlResourceGroup ((Get-DatabaseName $connection) -split '\.')[0] $read } else { & $read }
+        if ($SqlResourceGroup) {
+            $server = ((Get-DatabaseName $connection) -split '\.')[0]
+            # Without the rule the database cannot be read, so -WhatIf leaves that part out
+            if ($PSCmdlet.ShouldProcess($server, 'Add a firewall rule for this computer, read the database, remove the rule')) { Use-SqlFirewall $sub $SqlResourceGroup $server $read }
+        }
+        else { & $read }
     }
     if ($PSCmdlet.ShouldProcess($OutFile, 'Write the state')) {
         $null = New-Item -ItemType Directory -Force (Split-Path $OutFile)
