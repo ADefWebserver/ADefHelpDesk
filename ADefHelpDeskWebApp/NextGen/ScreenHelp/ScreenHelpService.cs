@@ -21,7 +21,7 @@ namespace ADefHelpDeskWebApp.NextGen.ScreenHelp
 {
     public sealed record HelpSite(string Origin, string Title, string PagePath, bool IsHelpDesk);
     /// <summary>The pairing code is given for other sites only. It is shown once and stored as a hash.</summary>
-    public sealed record ScreenGrant(bool Ok, DateTime? UntilUtc, string? PairingCode, string? Message);
+    public sealed record ScreenGrant(bool Ok, DateTime? UntilUtc, string? PairingCode, string? Message, int SessionId = 0);
     public sealed record ScreenSessionInfo(int SessionId, string SiteOrigin, bool IsHelpDesk, DateTime UntilUtc, bool Connected);
 
     public interface IScreenHelpService
@@ -30,6 +30,9 @@ namespace ADefHelpDeskWebApp.NextGen.ScreenHelp
         Task<IReadOnlyList<HelpSite>> ListSitesAsync(CancellationToken ct = default);
         Task<ScreenGrant> GrantAsync(HelpDeskActor actor, int taskId, string siteOrigin, string clientIp, string userAgent, string textVersion, CancellationToken ct = default);
         Task RevokeAsync(HelpDeskActor actor, int taskId, CancellationToken ct = default);
+
+        /// <summary>Withdraws one approval whose start was called off. A newer approval for the same conversation stays.</summary>
+        Task WithdrawAsync(HelpDeskActor actor, int taskId, int sessionId, CancellationToken ct = default);
         Task<string> InvokeAsync(HelpDeskActor actor, int taskId, string tool, string argumentsJson, CancellationToken ct = default);
         Task<ScreenSessionInfo?> ActiveAsync(HelpDeskActor actor, int taskId, CancellationToken ct = default);
     }
@@ -173,7 +176,7 @@ namespace ADefHelpDeskWebApp.NextGen.ScreenHelp
 
             string? code = site.IsHelpDesk ? null : NewSecret();
 
-            context.AdefHelpDeskAiScreenSession.Add(new AdefHelpDeskAiScreenSession
+            var session = new AdefHelpDeskAiScreenSession
             {
                 TaskId = taskId,
                 UserId = actor.UserId,
@@ -181,11 +184,12 @@ namespace ADefHelpDeskWebApp.NextGen.ScreenHelp
                 CodeHash = code == null ? null : Hash(code),
                 CodeExpiresUtc = code == null ? null : now.Add(CodeLength),
                 UntilUtc = until,
-            });
+            };
 
+            context.AdefHelpDeskAiScreenSession.Add(session);
             await context.SaveChangesAsync(ct);
             Log.InsertLog(_config.GetConnectionString("DefaultConnection"), taskId, actor.UserId, $"{actor.UserName} allowed the assistant to help on {site.Origin} for 30 minutes.");
-            return new ScreenGrant(true, until, code, null);
+            return new ScreenGrant(true, until, code, null, session.SessionId);
         }
 
         private static Task EndSessionsAsync(ADefHelpDeskContext context, int taskId, CancellationToken ct) =>
@@ -211,6 +215,17 @@ namespace ADefHelpDeskWebApp.NextGen.ScreenHelp
 
             await EndSessionsAsync(context, taskId, ct);
             Log.InsertLog(_config.GetConnectionString("DefaultConnection"), taskId, actor.UserId, $"{actor.UserName} stopped the assistant's help on the page.");
+        }
+
+        public async Task WithdrawAsync(HelpDeskActor actor, int taskId, int sessionId, CancellationToken ct = default)
+        {
+            await using var context = await _db.CreateDbContextAsync(ct);
+
+            if (actor.UserId > 0 && await context.AdefHelpDeskAiScreenSession.AnyAsync(x => x.SessionId == sessionId && x.TaskId == taskId && x.UserId == actor.UserId && x.EndedUtc == null, ct))
+            {
+                await EndSessionAsync(context, sessionId, ct);
+                Log.InsertLog(_config.GetConnectionString("DefaultConnection"), taskId, actor.UserId, $"The help on the page for {actor.UserName} was called off before it started.");
+            }
         }
 
         /// <summary>

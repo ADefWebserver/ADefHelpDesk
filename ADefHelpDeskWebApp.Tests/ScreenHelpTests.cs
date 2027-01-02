@@ -134,6 +134,29 @@ public class ScreenHelpTests(SqlServerFixture sql)
     }
 
     [Fact]
+    public async Task Withdrawing_a_called_off_start_leaves_a_newer_approval()
+    {
+        var h = await NewAsync();
+        var customer = await h.CustomerActor();
+        int id = await ChatAsync(h);
+
+        var first = await GrantAsync(h, customer, id, HelpDesk);
+        var second = await GrantAsync(h, customer, id, HelpDesk);
+        Assert.NotEqual(first.SessionId, second.SessionId);
+
+        // The late step of the first start must not end the second
+        await h.ScreenHelp.WithdrawAsync(customer, id, first.SessionId);
+        Assert.Equal(second.SessionId, (await h.ScreenHelp.ActiveAsync(customer, id))?.SessionId);
+
+        // Nobody else can end it
+        await h.ScreenHelp.WithdrawAsync(await h.Actor(h.Admin), id, second.SessionId);
+        Assert.NotNull(await h.ScreenHelp.ActiveAsync(customer, id));
+
+        await h.ScreenHelp.WithdrawAsync(customer, id, second.SessionId);
+        Assert.Null(await h.ScreenHelp.ActiveAsync(customer, id));
+    }
+
+    [Fact]
     public void Consent_text_has_a_new_version()
     {
         // The version is stored with every approval. When this text changes, change the version too, then this test

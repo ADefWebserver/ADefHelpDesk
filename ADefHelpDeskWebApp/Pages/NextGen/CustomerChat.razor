@@ -391,6 +391,7 @@ else
     bool Connecting = false;
     int RefreshId;
     int Attempt;                  // the current try to start screen help; a step of an older one stops
+    CancellationTokenSource Pairing;   // the wait for the page's answer, ended when the try is called off
     CancellationTokenSource Watch;
     (bool, int?, int?, bool, bool, int?) ScrolledFor;
     Func<string, string, Task<string>> PageRunner;
@@ -565,7 +566,9 @@ else
         Connecting = false;
         ConsentSite = null;
         PairingLink = null;
-        return ++Attempt;
+        int next = ++Attempt;
+        Pairing?.Cancel();
+        return next;
     }
 
     async Task AskConsent()
@@ -620,7 +623,7 @@ else
             // Called off while the approval was being recorded: nothing may start
             if (grant.Ok)
             {
-                await _ScreenHelp.RevokeAsync(Actor, taskId);
+                await _ScreenHelp.WithdrawAsync(Actor, taskId, grant.SessionId);
             }
 
             Busy = false;
@@ -655,18 +658,7 @@ else
 
             if (mine != Attempt || Session == null)
             {
-                if (mine == Attempt || View?.TaskId != taskId)
-                {
-                    await _ScreenHelp.RevokeAsync(Actor, taskId);
-                }
-
-                if (mine == Attempt)
-                {
-                    Connecting = false;
-                    Notice = "The help could not start. Please try again.";
-                    NoticeIsProblem = true;
-                }
-
+                await StartFailedAsync(mine, taskId, grant.SessionId);
                 return;
             }
 
@@ -674,21 +666,32 @@ else
 
             try
             {
-                paired = await JSRuntime.InvokeAsync<bool>("adhdOpener.pair", site.Origin, grant.PairingCode);
+                using var wait = new CancellationTokenSource();
+                Pairing = wait;
+
+                try
+                {
+                    paired = await JSRuntime.InvokeAsync<bool>("adhdOpener.pair", wait.Token, site.Origin, grant.PairingCode);
+                }
+                finally
+                {
+                    if (Pairing == wait)
+                    {
+                        Pairing = null;
+                    }
+                }
             }
             catch (Exception)
             {
-                paired = false;
+                // Called off, or the chat's window can't be reached any more. The page may have the code already
+                await StartFailedAsync(mine, taskId, grant.SessionId);
+                return;
             }
 
             if (mine != Attempt)
             {
-                // Stopped, which already ended it, or the customer left and has no Stop here any more
-                if (View?.TaskId != taskId)
-                {
-                    await _ScreenHelp.RevokeAsync(Actor, taskId);
-                }
-
+                // Stopped, left or closed meanwhile: the page must not go on without a Stop here
+                await _ScreenHelp.WithdrawAsync(Actor, taskId, grant.SessionId);
                 return;
             }
 
@@ -708,10 +711,29 @@ else
 
         await RefreshScreenHelpAsync();
 
-        if (paired && mine == Attempt && Session != null)
+        if (mine != Attempt)
+        {
+            await _ScreenHelp.WithdrawAsync(Actor, taskId, grant.SessionId);
+            return;
+        }
+
+        if (paired && Session != null)
         {
             Notice = ScreenText.HelpConnected(AiName);
             NoticeIsProblem = false;
+        }
+    }
+
+    async Task StartFailedAsync(int mine, int taskId, int sessionId)
+    {
+        await _ScreenHelp.WithdrawAsync(Actor, taskId, sessionId);
+
+        if (mine == Attempt)
+        {
+            CancelAttempt();
+            await RefreshScreenHelpAsync();
+            Notice = "The help could not start. Please try again.";
+            NoticeIsProblem = true;
         }
     }
 
@@ -844,6 +866,7 @@ else
     {
         _ScreenState.Changed -= OnScreenStateChanged;
         ++Attempt;
+        Pairing?.Cancel();
         Watch?.Cancel();
 
         if (PageRunner != null)
