@@ -108,9 +108,10 @@
     }, true);
 
     // The app calls this when a save has worked. A click on Save proves nothing: the save can fail.
+    // An area that is not there (null, or a selector without a match) changes nothing.
     function saved(area) {
         var element = typeof area === 'string' ? document.querySelector(area) : area;
-        if (area === undefined || area === null) {
+        if (area === undefined) {
             changed = [];
         } else if (element && element.contains) {
             changed = changed.filter(function (e) { return !element.contains(e); });
