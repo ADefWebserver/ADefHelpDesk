@@ -11,7 +11,9 @@
 // holds the user's own work. There, the outline has no titles and only headings marked with
 // data-ai-heading, links are clicked instead of loaded, text in a field is never replaced,
 // only the topmost open dialog can be used, and nothing that leaves the page (a link, or
-// data-ai-leaves) is used while there is unsaved text. data-ai-saves marks a save button.
+// data-ai-leaves) is used while there is unsaved text. The app says when text is saved, after
+// the save worked: adhdPageTools.saved() for the whole page, or saved(area) for the fields in
+// one element or CSS selector, such as a dialog.
 (function () {
     'use strict';
 
@@ -25,13 +27,33 @@
         return Array.prototype.slice.call(document.querySelectorAll(selector));
     }
 
+    // Which of two dialogs is in front where they overlap. b comes later in the page, so it is in
+    // front unless the screen shows otherwise.
+    function inFront(a, b) {
+        if (a.contains(b)) {
+            return b;
+        }
+        var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        var left = Math.max(ra.left, rb.left, 0), right = Math.min(ra.right, rb.right, window.innerWidth);
+        var top = Math.max(ra.top, rb.top, 0), bottom = Math.min(ra.bottom, rb.bottom, window.innerHeight);
+        if (left >= right || top >= bottom) {
+            return b;
+        }
+        var stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+        for (var i = 0; i < stack.length; i++) {
+            if (b.contains(stack[i])) { return b; }
+            if (a.contains(stack[i])) { return a; }
+        }
+        return b;
+    }
+
     // App mode: the topmost dialog on the screen. What is behind it can't be used.
     function openDialog() {
         if (!appMode()) {
             return null;
         }
         var dialogs = list('[role="dialog"]').filter(function (d) { return d.getClientRects().length > 0; });
-        return dialogs.length > 0 ? dialogs[dialogs.length - 1] : null;
+        return dialogs.length > 0 ? dialogs.reduce(inFront) : null;
     }
 
     function marked() {
@@ -82,14 +104,15 @@
         }
     }, true);
 
-    document.addEventListener('click', function (event) {
-        var save = event.target && event.target.closest ? event.target.closest('[data-ai-saves]') : null;
-        if (save && !control(save).disabled) {
-            // A save button in a dialog says nothing about the page behind it
-            var dialog = save.closest('[role="dialog"]');
-            changed = changed.filter(function (e) { return e.closest('[role="dialog"]') !== dialog; });
+    // The app calls this when a save has worked. A click on Save proves nothing: the save can fail.
+    function saved(area) {
+        var element = typeof area === 'string' ? document.querySelector(area) : area;
+        if (area === undefined || area === null) {
+            changed = [];
+        } else if (element && element.contains) {
+            changed = changed.filter(function (e) { return !element.contains(e); });
         }
-    }, true);
+    }
 
     function hasUnsaved() {
         changed = changed.filter(function (e) { return e.isConnected; });   // a closed dialog's fields are gone
@@ -238,11 +261,12 @@
             if (pointOnly(element) || !canFill(c)) {
                 return { ok: false, error: 'That field cannot be filled in for the customer.' };
             }
-            var text = String(args.value == null ? '' : args.value).substring(0, 4000);
+            var text = String(args.value == null ? '' : args.value);
             // The browser holds only a person to the maximum length, not a script
             if (c.maxLength >= 0 && text.length > c.maxLength) {
                 return { ok: false, error: 'That is too long. This field takes at most ' + c.maxLength + ' characters.' };
             }
+            text = text.substring(0, 4000);
             if (appMode() && c.value !== '' && c.value !== filledIn.get(c)) {
                 return { ok: false, error: 'This field already has text. Ask the customer to change it.' };
             }
@@ -303,6 +327,7 @@
     window.adhdPageTools = {
         names: Object.keys(tools),
         clear: clear,
+        saved: saved,
         run: function (tool, args) {
             try {
                 if (!tools.hasOwnProperty(tool)) {

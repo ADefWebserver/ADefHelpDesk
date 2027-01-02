@@ -53,6 +53,12 @@
     var bar = null;
     var pushed = null;
     var question = null;
+    var focusBefore = null;
+    var attempt = 0;      // the newest connect(); an older one that answers late is dropped
+
+    // The chat opens its link in a tab. A frame of the same site shares this tab's sessionStorage,
+    // but help belongs to the page the person sees, and in a frame a click on Allow could be stolen.
+    var framed = window.top !== window.self;
 
     function loadPageTools(done, failed) {
         if (window.adhdPageTools) {
@@ -144,11 +150,20 @@
     // assistant can neither see nor press them.
     function showQuestion(role, words, buttons) {
         hideQuestion();
+        focusBefore = document.activeElement;
         question = document.createElement('div');
         question.setAttribute('role', role);
         question.setAttribute('aria-label', 'Screen help');
+        question.setAttribute('aria-describedby', 'adhd-help-question');
+        question.tabIndex = -1;
+        question.addEventListener('keydown', function (event) {
+            if (event.key === 'Escape') {
+                hideQuestion();   // the same as No or Close
+            }
+        });
         question.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;width:min(460px,calc(100vw - 24px));background:#fff;color:#191919;border:3px solid #1F4E8C;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.35);font:400 16px/1.45 sans-serif;padding:16px 18px';
         var text = document.createElement('p');
+        text.id = 'adhd-help-question';
         text.style.cssText = 'margin:0 0 14px';
         text.textContent = words;
         var row = document.createElement('div');
@@ -160,12 +175,19 @@
         question.appendChild(text);
         question.appendChild(row);
         document.body.appendChild(question);
+        // On the box, not on Allow: a key pressed by accident must not allow anything
+        question.focus({ preventScroll: true });
     }
 
     function hideQuestion() {
         if (question) {
+            var back = question.contains(document.activeElement) ? focusBefore : null;
             question.remove();
             question = null;
+            focusBefore = null;
+            if (back && back.isConnected && back.focus) {
+                back.focus({ preventScroll: true });
+            }
         }
     }
 
@@ -189,6 +211,7 @@
 
     function end(session, tellHelpDesk) {
         stopped = true;
+        attempt++;      // also drops a connect() that has not answered yet
         generation++;   // a waiting step of this session must not run in a later one
         current = null;
         forget();
@@ -294,9 +317,10 @@
     // Exchanges a code for a session, without asking: the caller knows where the code came from.
     // Also works after Stop, and replaces a session that is still running.
     function connect(code) {
-        if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) {
+        if (framed || typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) {
             return Promise.resolve(false);
         }
+        var mine = ++attempt;
         return fetch(helpDesk + '/screen-help/connect', {
             method: 'POST',
             mode: 'cors',
@@ -308,6 +332,11 @@
             return response.ok ? response.json() : null;
         }).then(function (session) {
             if (!session || !session.token) {
+                return false;
+            }
+            if (mine !== attempt) {
+                // Stop, or a newer connect(), came first: give this session back
+                call('stop', session, { method: 'POST' }).catch(function () { /* nothing */ });
                 return false;
             }
             if (current) {
@@ -328,9 +357,7 @@
         }
         var code = hash.substring(at + marker.length);
         history.replaceState(null, document.title, location.pathname + location.search + hash.substring(0, at));
-
-        // The chat opens the link in a tab. Inside another page's frame, a click on Allow could be stolen.
-        if (window.top === window.self) {
+        if (!framed) {
             ask(code);
         }
     }
@@ -340,7 +367,7 @@
 
         // Another page of the same site in the same tab: carry on
         var existing = read();
-        if (existing && existing.token && !current) {
+        if (existing && existing.token && !current && !framed) {
             start(existing);
         }
     }
