@@ -11,7 +11,9 @@
 // holds the user's own work. There, the outline has no titles and only headings marked with
 // data-ai-heading, links are clicked instead of loaded, text in a field is never replaced,
 // only the topmost open dialog can be used, and nothing that leaves the page (a link, or
-// data-ai-leaves) is used while there is unsaved text. data-ai-saves marks a save button.
+// data-ai-leaves) is used while there is unsaved text. The app says when text is saved, after
+// the save worked: adhdPageTools.saved() for the whole page, or saved(area) for the fields in
+// one element or CSS selector, such as a dialog.
 (function () {
     'use strict';
 
@@ -25,13 +27,59 @@
         return Array.prototype.slice.call(document.querySelectorAll(selector));
     }
 
+    // Whether dialog b covers dialog a: it is inside a, or in front of it where they overlap
+    function covers(b, a) {
+        if (a.contains(b) || b.contains(a)) {
+            return a.contains(b);
+        }
+        var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+        var left = Math.max(ra.left, rb.left, 0), right = Math.min(ra.right, rb.right, window.innerWidth);
+        var top = Math.max(ra.top, rb.top, 0), bottom = Math.min(ra.bottom, rb.bottom, window.innerHeight);
+        if (left >= right || top >= bottom) {
+            return false;
+        }
+        var stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
+        for (var i = 0; i < stack.length; i++) {
+            if (b.contains(stack[i])) { return true; }
+            if (a.contains(stack[i])) { return false; }
+        }
+        // The screen does not tell: the later one in the page is in front
+        return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    }
+
+    // Whether a click can reach some part of the dialog, so it is not behind the backdrop of another one
+    function reachable(d) {
+        var r = d.getBoundingClientRect();
+        for (var i = 1; i < 10; i += 2) {
+            for (var j = 1; j < 10; j += 2) {
+                var top = document.elementFromPoint(r.left + r.width * i / 10, r.top + r.height * j / 10);
+                if (top && d.contains(top)) { return true; }
+            }
+        }
+        return false;
+    }
+
     // App mode: the topmost dialog on the screen. What is behind it can't be used.
     function openDialog() {
         if (!appMode()) {
             return null;
         }
         var dialogs = list('[role="dialog"]').filter(function (d) { return d.getClientRects().length > 0; });
-        return dialogs.length > 0 ? dialogs[dialogs.length - 1] : null;
+        if (dialogs.length < 2) {
+            return dialogs[0] || null;
+        }
+        // A frame that lets clicks through is not found at a point, so for this moment none does
+        var solid = document.createElement('style');
+        solid.textContent = '[role="dialog"] { pointer-events: auto !important; }';
+        document.head.appendChild(solid);
+        try {
+            var free = dialogs.filter(function (a) {
+                return !dialogs.some(function (b) { return b !== a && covers(b, a); });
+            });
+            return free.filter(reachable).pop() || free.pop() || dialogs.pop();
+        } finally {
+            solid.remove();
+        }
     }
 
     function marked() {
@@ -82,14 +130,16 @@
         }
     }, true);
 
-    document.addEventListener('click', function (event) {
-        var save = event.target && event.target.closest ? event.target.closest('[data-ai-saves]') : null;
-        if (save && !control(save).disabled) {
-            // A save button in a dialog says nothing about the page behind it
-            var dialog = save.closest('[role="dialog"]');
-            changed = changed.filter(function (e) { return e.closest('[role="dialog"]') !== dialog; });
+    // The app calls this when a save has worked. A click on Save proves nothing: the save can fail.
+    // An area that is not there (null, or a selector without a match) changes nothing.
+    function saved(area) {
+        var element = typeof area === 'string' ? document.querySelector(area) : area;
+        if (area === undefined) {
+            changed = [];
+        } else if (element && element.contains) {
+            changed = changed.filter(function (e) { return !element.contains(e); });
         }
-    }, true);
+    }
 
     function hasUnsaved() {
         changed = changed.filter(function (e) { return e.isConnected; });   // a closed dialog's fields are gone
@@ -238,11 +288,12 @@
             if (pointOnly(element) || !canFill(c)) {
                 return { ok: false, error: 'That field cannot be filled in for the customer.' };
             }
-            var text = String(args.value == null ? '' : args.value).substring(0, 4000);
+            var text = String(args.value == null ? '' : args.value);
             // The browser holds only a person to the maximum length, not a script
             if (c.maxLength >= 0 && text.length > c.maxLength) {
                 return { ok: false, error: 'That is too long. This field takes at most ' + c.maxLength + ' characters.' };
             }
+            text = text.substring(0, 4000);
             if (appMode() && c.value !== '' && c.value !== filledIn.get(c)) {
                 return { ok: false, error: 'This field already has text. Ask the customer to change it.' };
             }
@@ -303,6 +354,7 @@
     window.adhdPageTools = {
         names: Object.keys(tools),
         clear: clear,
+        saved: saved,
         run: function (tool, args) {
             try {
                 if (!tools.hasOwnProperty(tool)) {

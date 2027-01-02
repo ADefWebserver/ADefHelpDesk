@@ -28,23 +28,29 @@
 <nav><a href="/other/secret-chapter" data-ai-id="nav-other" id="nav">Other page</a> <a href="https://elsewhere.example/" data-ai-id="nav-away">Elsewhere</a></nav>
 <p><label for="title">Title</label> <input id="title" maxlength="20" data-ai-id="title"></p>
 <p><label for="synopsis">Synopsis</label> <textarea id="synopsis" data-ai-id="synopsis"></textarea></p>
+<p><label for="long">Long</label> <textarea id="long" maxlength="4000" data-ai-id="long"></textarea></p>
 <p><label for="key">Key</label> <input id="key" type="password" data-ai-id="key"></p>
 <p><label for="note">Note</label> <input id="note" data-ai-id="note" data-ai-use="highlight"></p>
 <p>
     <button type="button" id="open" data-ai-id="open-dialog">New character</button>
     <button type="button" id="tab" data-ai-id="tab" data-ai-leaves>Chapters</button>
-    <button type="button" id="save" data-ai-id="save" data-ai-use="highlight" data-ai-saves>Save</button>
+    <button type="button" id="save" data-ai-id="save" data-ai-use="highlight">Save</button>
     <span style="display: contents" data-ai-id="wrapped"><button type="button" id="inner">Wrapped</button></span>
     <span data-ai-id="wrapped-save" data-ai-use="highlight"><button type="button" id="inner-save">Wrapped save</button></span>
 </p>
+<div class="dialog" role="dialog" id="front" style="z-index: 10" hidden><input data-ai-id="front-name" aria-label="Front name"></div>
 <div class="dialog" role="dialog" id="dialog" hidden>
     <input data-ai-id="name" id="name" aria-label="Name">
-    <button type="button" data-ai-id="dialog-save" id="dialog-save" data-ai-use="highlight" data-ai-saves>Save character</button>
+    <button type="button" data-ai-id="dialog-save" id="dialog-save" data-ai-use="highlight">Save character</button>
 </div>
 <script>
     window.clicks = [];
     document.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { window.clicks.push(b.id); } });
     document.getElementById('open').addEventListener('click', function () { document.getElementById('dialog').hidden = false; });
+    // A save that works tells the page tools so. ?save=fails tries one that does not.
+    function saved(area) { if (options.get('save') !== 'fails' && window.adhdPageTools && window.adhdPageTools.saved) { window.adhdPageTools.saved(area); } }
+    document.getElementById('save').addEventListener('click', function () { saved(); });
+    document.getElementById('dialog-save').addEventListener('click', function () { saved('#dialog'); });
     if (options.get('mode') === 'app') {
         document.getElementById('nav').addEventListener('click', function (e) { e.preventDefault(); history.pushState(null, '', this.href); });
     }
