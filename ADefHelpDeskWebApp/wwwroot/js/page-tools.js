@@ -47,6 +47,18 @@
         return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     }
 
+    // Whether a click can reach some part of the dialog, so it is not behind the backdrop of another one
+    function reachable(d) {
+        var r = d.getBoundingClientRect();
+        for (var i = 1; i < 10; i += 2) {
+            for (var j = 1; j < 10; j += 2) {
+                var top = document.elementFromPoint(r.left + r.width * i / 10, r.top + r.height * j / 10);
+                if (top && d.contains(top)) { return true; }
+            }
+        }
+        return false;
+    }
+
     // App mode: the topmost dialog on the screen. What is behind it can't be used.
     function openDialog() {
         if (!appMode()) {
@@ -56,7 +68,7 @@
         var free = dialogs.filter(function (a) {
             return !dialogs.some(function (b) { return b !== a && covers(b, a); });
         });
-        return free.pop() || dialogs.pop() || null;
+        return free.filter(reachable).pop() || free.pop() || dialogs.pop() || null;
     }
 
     function marked() {

@@ -163,7 +163,7 @@
             if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();   // Escape must not also close something on the page
-                hideQuestion();   // the same as No or Close
+                buttons[buttons.length - 1].click();   // the last button: No or Close
             }
         });
         question.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;width:min(460px,calc(100vw - 24px));background:#fff;color:#191919;border:3px solid #1F4E8C;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.35);font:400 16px/1.45 sans-serif;padding:16px 18px';
@@ -213,7 +213,10 @@
                         }
                     });
                 }),
-                button('No', hideQuestion)
+                button('No', function () {
+                    attempt++;   // also drops an older link that has not connected yet
+                    hideQuestion();
+                })
             ]);
     }
 
