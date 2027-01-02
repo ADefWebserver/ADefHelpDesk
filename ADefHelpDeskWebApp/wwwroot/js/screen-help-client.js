@@ -5,43 +5,65 @@
 //
 //   <script src="https://<help-desk>/js/screen-help-client.js" defer></script>
 //
+// A site that may not load scripts from elsewhere serves its own copy of this file, with
+// page-tools.js beside it, and names the help desk:
+//
+//   <script src="/js/screen-help-client.js" data-help-desk="https://<help-desk>" defer></script>
+//
 // Nothing happens until a customer, in the help desk chat, allows help on this site and
 // opens it with the link the chat shows. That link carries a single-use code after the #
 // (browsers do not send that part to servers). This script removes it from the address
-// bar, exchanges it for a token that only reaches this session's own commands, and keeps
-// the token in this tab's sessionStorage. It never reads typed values or passwords.
+// bar and ASKS ON THE PAGE before it uses the code: anyone can send such a link, and the
+// chat behind it would see and use this page. After Allow it exchanges the code for a token
+// that only reaches this session's own commands, and keeps the token in this tab's
+// sessionStorage. It never reads typed values or passwords.
 (function () {
     'use strict';
 
     var script = document.currentScript;
-    if (!script || !script.src) {
+    if (!script || !script.src || window.adhdScreenHelp) {
         return;
     }
 
-    var helpDesk = new URL(script.src).origin;
+    var named = script.getAttribute('data-help-desk');
+    var helpDesk = named === null ? new URL(script.src).origin : helpDeskFrom(named);
+    if (!helpDesk) {
+        console.warn('Screen help is off: data-help-desk is not an https address.');
+        return;
+    }
+
+    // https, or http on this computer for development
+    function helpDeskFrom(address) {
+        try {
+            var url = new URL(address);
+            var local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname);
+            return url.protocol === 'https:' || (url.protocol === 'http:' && local) ? url.origin : null;
+        } catch (error) {
+            return null;
+        }
+    }
+
+    // The page tools come from the help desk, or from beside a site's own copy of this file
+    var pageToolsAddress = named === null ? helpDesk + '/js/page-tools.js' : new URL('page-tools.js', script.src).href;
     var storageKey = 'adhd-screen-help';
     var resultKey = 'adhd-screen-help-result';
     var marker = '#adhd-help=';
     var stopped = false;
+    var current = null;   // the running session
     var bar = null;
     var pushed = null;
+    var question = null;
 
-    function loadPageTools(done) {
+    function loadPageTools(done, failed) {
         if (window.adhdPageTools) {
             done();
             return;
         }
-        // The page tools come from the same help desk
         var tools = document.createElement('script');
-        tools.src = helpDesk + '/js/page-tools.js';
+        tools.src = pageToolsAddress;
         tools.onload = done;
+        tools.onerror = failed;
         document.head.appendChild(tools);
-
-        var style = document.createElement('style');
-        style.textContent =
-            '.ng-highlight{outline:3px solid #1F4E8C !important;outline-offset:3px;box-shadow:0 0 0 6px rgba(31,78,140,.25) !important;border-radius:6px}' +
-            '.ng-highlight-note{position:absolute;z-index:2147483646;background:#1F4E8C;color:#fff;padding:6px 12px;border-radius:6px;font:600 14px sans-serif;max-width:280px}';
-        document.head.appendChild(style);
     }
 
     function read() {
@@ -84,10 +106,27 @@
         return fetch(helpDesk + '/screen-help/' + path, options);
     }
 
-    function showBar(session) {
+    var buttonStyle = 'background:#fff;color:#1F4E8C;border:0;border-radius:6px;min-height:32px;padding:4px 14px;cursor:pointer;font:600 14px sans-serif;flex:none';
+
+    function button(text, click) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = text;
+        b.style.cssText = buttonStyle;
+        b.addEventListener('click', click);
+        return b;
+    }
+
+    function hideBar() {
         if (bar) {
-            return;
+            bar.remove();
+            bar = null;
+            document.body.style.marginTop = pushed || '';
         }
+    }
+
+    function showBar(session) {
+        hideBar();   // an older session's Stop button would stop the wrong one
         bar = document.createElement('div');
         bar.setAttribute('role', 'status');
         bar.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:2147483647;box-sizing:border-box;min-height:44px;background:#1F4E8C;color:#fff;font:600 14px sans-serif;padding:6px 14px;display:flex;justify-content:space-between;align-items:center';
@@ -96,24 +135,64 @@
         document.body.style.marginTop = ((parseFloat(getComputedStyle(document.body).marginTop) || 0) + 44) + 'px';
         var text = document.createElement('span');
         text.textContent = (session.aiName || 'The assistant') + ' is helping you on this page';
-        var stop = document.createElement('button');
-        stop.type = 'button';
-        stop.textContent = 'Stop';
-        stop.style.cssText = 'background:#fff;color:#1F4E8C;border:0;border-radius:6px;min-height:32px;padding:4px 14px;cursor:pointer;font:600 14px sans-serif';
-        stop.addEventListener('click', function () { end(session, true); });
         bar.appendChild(text);
-        bar.appendChild(stop);
+        bar.appendChild(button('Stop', function () { end(session, true); }));
         document.body.appendChild(bar);
+    }
+
+    // A box over the page with a text and buttons. Its controls have no data-ai-id, so the
+    // assistant can neither see nor press them.
+    function showQuestion(role, words, buttons) {
+        hideQuestion();
+        question = document.createElement('div');
+        question.setAttribute('role', role);
+        question.setAttribute('aria-label', 'Screen help');
+        question.style.cssText = 'position:fixed;left:50%;top:60px;transform:translateX(-50%);z-index:2147483647;box-sizing:border-box;width:min(460px,calc(100vw - 24px));background:#fff;color:#191919;border:3px solid #1F4E8C;border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.35);font:400 16px/1.45 sans-serif;padding:16px 18px';
+        var text = document.createElement('p');
+        text.style.cssText = 'margin:0 0 14px';
+        text.textContent = words;
+        var row = document.createElement('div');
+        row.style.cssText = 'display:flex;gap:10px';
+        buttons.forEach(function (b) {
+            b.style.border = '2px solid #1F4E8C';
+            row.appendChild(b);
+        });
+        question.appendChild(text);
+        question.appendChild(row);
+        document.body.appendChild(question);
+    }
+
+    function hideQuestion() {
+        if (question) {
+            question.remove();
+            question = null;
+        }
+    }
+
+    // A link came in. It may be someone else's, so nothing is sent before the person allows it.
+    function ask(code) {
+        showQuestion('alertdialog',
+            'The help desk assistant (' + new URL(helpDesk).host + ') wants to see and use this page for up to 30 minutes. Allow this only if you just asked for it in the help desk.',
+            [
+                button('Allow', function () {
+                    hideQuestion();
+                    connect(code).then(function (ok) {
+                        if (!ok) {
+                            showQuestion('status', 'Screen help could not start. The link works once, for 2 minutes. In the help desk chat, allow help again to get a new one.',
+                                [button('Close', hideQuestion)]);
+                        }
+                    });
+                }),
+                button('No', hideQuestion)
+            ]);
     }
 
     function end(session, tellHelpDesk) {
         stopped = true;
+        generation++;   // a waiting step of this session must not run in a later one
+        current = null;
         forget();
-        if (bar) {
-            bar.remove();
-            bar = null;
-            document.body.style.marginTop = pushed || '';
-        }
+        hideBar();
         if (window.adhdPageTools) { window.adhdPageTools.clear(); }
         if (tellHelpDesk && session) {
             call('stop', session, { method: 'POST' }).catch(function () { /* nothing */ });
@@ -191,56 +270,91 @@
         });
     }
 
+    // Resolves to false when the page tools could not be loaded
     function start(session) {
         var mine = ++generation;
-        loadPageTools(function () {
-            showBar(session);
-            loop(session, mine);
+        stopped = false;
+        current = session;
+        return new Promise(function (resolve) {
+            loadPageTools(function () {
+                if (mine === generation) {
+                    showBar(session);
+                    loop(session, mine);
+                }
+                resolve(mine === generation);
+            }, function () {
+                if (mine === generation) {
+                    end(session, true);
+                }
+                resolve(false);
+            });
         });
     }
 
-    function begin() {
+    // Exchanges a code for a session, without asking: the caller knows where the code came from.
+    // Also works after Stop, and replaces a session that is still running.
+    function connect(code) {
+        if (typeof code !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(code)) {
+            return Promise.resolve(false);
+        }
+        return fetch(helpDesk + '/screen-help/connect', {
+            method: 'POST',
+            mode: 'cors',
+            credentials: 'omit',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ code: code })
+        }).then(function (response) {
+            // Wrong site, or a used or expired code
+            return response.ok ? response.json() : null;
+        }).then(function (session) {
+            if (!session || !session.token) {
+                return false;
+            }
+            if (current) {
+                end(current, true);
+            }
+            keepResult(null);
+            try { sessionStorage.setItem(storageKey, JSON.stringify(session)); } catch (error) { /* nothing */ }
+            return start(session);
+        }).catch(function () { return false; });
+    }
+
+    // Takes a code out of the address bar and asks about it
+    function takeLink() {
         var hash = location.hash || '';
         var at = hash.indexOf(marker);
-
-        if (at >= 0) {
-            var code = decodeURIComponent(hash.substring(at + marker.length));
-            // Take the code out of the address bar at once
-            history.replaceState(null, document.title, location.pathname + location.search + hash.substring(0, at));
-
-            fetch(helpDesk + '/screen-help/connect', {
-                method: 'POST',
-                mode: 'cors',
-                credentials: 'omit',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ code: code })
-            }).then(function (response) {
-                // Wrong site, or a used or expired code: nothing happens
-                return response.ok ? response.json() : null;
-            }).then(function (session) {
-                if (session && session.token) {
-                    try { sessionStorage.setItem(storageKey, JSON.stringify(session)); } catch (error) { /* nothing */ }
-                    start(session);
-                }
-            }).catch(function () { /* nothing happens */ });
+        if (at < 0) {
             return;
         }
+        var code = hash.substring(at + marker.length);
+        history.replaceState(null, document.title, location.pathname + location.search + hash.substring(0, at));
+
+        // The chat opens the link in a tab. Inside another page's frame, a click on Allow could be stolen.
+        if (window.top === window.self) {
+            ask(code);
+        }
+    }
+
+    function begin() {
+        takeLink();
 
         // Another page of the same site in the same tab: carry on
         var existing = read();
-        if (existing && existing.token) {
+        if (existing && existing.token && !current) {
             start(existing);
         }
     }
 
     // The page was already open when the customer followed the link: only the part after
     // the # changed, so the page did not load again
-    window.addEventListener('hashchange', function () {
-        if ((location.hash || '').indexOf(marker) >= 0) {
-            stopped = false;
-            begin();
+    window.addEventListener('hashchange', takeLink);
+
+    window.adhdScreenHelp = {
+        connect: connect,
+        active: function () {
+            return current !== null && new Date(current.untilUtc).getTime() > Date.now();
         }
-    });
+    };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', begin);

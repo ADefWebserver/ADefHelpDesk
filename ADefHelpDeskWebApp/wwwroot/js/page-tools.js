@@ -1,12 +1,42 @@
 // Page tools: what the AI may do on a page once the customer has allowed it.
 // Only elements marked with data-ai-id can be seen or used. Typed values are never
 // read, password fields are never filled, and submit, save and delete buttons are
-// never marked. The same tools are offered to a browser's own agent by webmcp-bridge.js.
+// never used. The same tools are offered to a browser's own agent by webmcp-bridge.js.
+//
+//   data-ai-id="save"         the mark: the AI can see this element and use it
+//   data-ai-label="Save"      its name, when the visible text is missing or is the user's own
+//   data-ai-use="highlight"   the AI may point at it, never use it
+//
+// <html data-ai-mode="app"> is for an app that changes pages without loading them and
+// holds the user's own work. There, the outline has no titles and only headings marked with
+// data-ai-heading, links are clicked instead of loaded, text in a field is never replaced,
+// only the topmost open dialog can be used, and nothing that leaves the page (a link, or
+// data-ai-leaves) is used while there is unsaved text. data-ai-saves marks a save button.
 (function () {
     'use strict';
 
+    var highlightOnly = 'highlight only: the customer does this themselves';
+
+    function appMode() {
+        return document.documentElement.getAttribute('data-ai-mode') === 'app';
+    }
+
+    function list(selector) {
+        return Array.prototype.slice.call(document.querySelectorAll(selector));
+    }
+
+    // App mode: the topmost dialog on the screen. What is behind it can't be used.
+    function openDialog() {
+        if (!appMode()) {
+            return null;
+        }
+        var dialogs = list('[role="dialog"]').filter(function (d) { return d.getClientRects().length > 0; });
+        return dialogs.length > 0 ? dialogs[dialogs.length - 1] : null;
+    }
+
     function marked() {
-        return Array.prototype.slice.call(document.querySelectorAll('[data-ai-id]'));
+        var dialog = openDialog();
+        return list('[data-ai-id]').filter(function (e) { return !dialog || dialog.contains(e); });
     }
 
     function find(id) {
@@ -28,6 +58,49 @@
             return element;
         }
         return element.querySelector('input, textarea, select, button, a') || element;
+    }
+
+    function has(element, name, value) {
+        return [element, control(element)].some(function (e) {
+            return value === undefined ? e.hasAttribute(name) : e.getAttribute(name) === value;
+        });
+    }
+
+    function pointOnly(element) {
+        return has(element, 'data-ai-use', 'highlight');
+    }
+
+    // App mode: fields with text that is not saved yet, typed by the person or filled in here.
+    // Only the fact that a field changed is kept, never what it holds.
+    var changed = [];
+    var filledIn = new WeakMap();   // what page_fill itself wrote, so that it may correct it
+
+    document.addEventListener('input', function (event) {
+        var target = event.target;
+        if (appMode() && target && target.nodeType === 1 && changed.indexOf(target) < 0) {
+            changed.push(target);
+        }
+    }, true);
+
+    document.addEventListener('click', function (event) {
+        var save = event.target && event.target.closest ? event.target.closest('[data-ai-saves]') : null;
+        if (save && !control(save).disabled) {
+            // A save button in a dialog says nothing about the page behind it
+            var dialog = save.closest('[role="dialog"]');
+            changed = changed.filter(function (e) { return e.closest('[role="dialog"]') !== dialog; });
+        }
+    }, true);
+
+    function hasUnsaved() {
+        changed = changed.filter(function (e) { return e.isConnected; });   // a closed dialog's fields are gone
+        return changed.length > 0;
+    }
+
+    function leaveProblem(element) {
+        var leaves = control(element).tagName === 'A' || has(element, 'data-ai-leaves');
+        return appMode() && leaves && hasUnsaved()
+            ? { ok: false, error: 'There is unsaved text. Ask the customer to save it and to open this page themselves.' }
+            : null;
     }
 
     function kind(element) {
@@ -77,26 +150,52 @@
     }
 
     function clear() {
-        Array.prototype.slice.call(document.querySelectorAll('.ng-highlight')).forEach(function (e) { e.classList.remove('ng-highlight'); });
-        Array.prototype.slice.call(document.querySelectorAll('.ng-highlight-note')).forEach(function (e) { e.remove(); });
+        list('.ng-highlight').forEach(function (e) { e.classList.remove('ng-highlight'); });
+        list('.ng-highlight-note').forEach(function (e) { e.remove(); });
+    }
+
+    // The help desk has its own style for highlights, and so may another site. Without one, add it.
+    var styled = false;
+
+    function addStyle() {
+        if (styled) {
+            return;
+        }
+        styled = true;
+        var probe = document.createElement('div');
+        probe.className = 'ng-highlight-note';
+        document.body.appendChild(probe);
+        var known = getComputedStyle(probe).position === 'absolute';
+        probe.remove();
+        if (!known) {
+            var style = document.createElement('style');
+            style.textContent =
+                '.ng-highlight{outline:3px solid #1F4E8C !important;outline-offset:3px;box-shadow:0 0 0 6px rgba(31,78,140,.25) !important;border-radius:6px}' +
+                '.ng-highlight-note{position:absolute;z-index:2147483646;background:#1F4E8C;color:#fff;padding:6px 12px;border-radius:6px;font:600 14px sans-serif;max-width:280px}';
+            document.head.appendChild(style);
+        }
     }
 
     var tools = {
         // Headings and marked controls. Never typed values.
         page_outline: function () {
+            var app = appMode();
             return {
                 ok: true,
-                title: document.title,
-                page: location.pathname,
-                headings: Array.prototype.slice.call(document.querySelectorAll('h1, h2, h3, h4')).map(function (h) {
+                // App mode: titles and the rest of the address may be the user's own text
+                title: app ? undefined : document.title,
+                page: app ? '/' + location.pathname.split('/')[1] : location.pathname,
+                headings: list(app ? '[data-ai-heading]' : 'h1, h2, h3, h4').map(function (h) {
                     return h.textContent.replace(/\s+/g, ' ').trim().substring(0, 120);
                 }).filter(function (t) { return t.length > 0; }).slice(0, 40),
                 controls: marked().map(function (e) {
                     var item = { id: e.getAttribute('data-ai-id'), kind: kind(e), label: label(e) };
                     var c = control(e);
                     // Say so when a control can be pointed at but not used
-                    if ((item.kind === 'field' && !canFill(c)) || (item.kind === 'button' && !canClick(c))) {
-                        item.use = 'highlight only: the customer does this themselves';
+                    if (pointOnly(e) || (item.kind === 'field' && !canFill(c)) || (item.kind === 'button' && !canClick(c))) {
+                        item.use = highlightOnly;
+                    } else if (app && item.kind === 'field' && c.value !== '') {
+                        item.filled = true;   // that there is text, never which
                     }
                     return item;
                 }).slice(0, 80)
@@ -110,6 +209,10 @@
                 return { ok: false, error: 'There is no marked control with that id on this page.' };
             }
             clear();
+            addStyle();
+            if (element.getClientRects().length === 0) {
+                element = control(element);   // a wrapper without a box of its own (display: contents)
+            }
             element.classList.add('ng-highlight');
             element.scrollIntoView({ block: 'center', behavior: 'smooth' });
 
@@ -127,29 +230,44 @@
 
         // Marked fields only, never passwords
         page_fill: function (args) {
-            var c = control(find(args.id));
+            var element = find(args.id);
+            var c = control(element);
             if (!c || !(c.tagName === 'INPUT' || c.tagName === 'TEXTAREA')) {
                 return { ok: false, error: 'There is no marked field with that id on this page.' };
             }
-            if (!canFill(c)) {
+            if (pointOnly(element) || !canFill(c)) {
                 return { ok: false, error: 'That field cannot be filled in for the customer.' };
+            }
+            var text = String(args.value == null ? '' : args.value).substring(0, 4000);
+            // The browser holds only a person to the maximum length, not a script
+            if (c.maxLength >= 0 && text.length > c.maxLength) {
+                return { ok: false, error: 'That is too long. This field takes at most ' + c.maxLength + ' characters.' };
+            }
+            if (appMode() && c.value !== '' && c.value !== filledIn.get(c)) {
+                return { ok: false, error: 'This field already has text. Ask the customer to change it.' };
             }
             c.focus();
             var proto = c.tagName === 'TEXTAREA' ? window.HTMLTextAreaElement.prototype : window.HTMLInputElement.prototype;
-            Object.getOwnPropertyDescriptor(proto, 'value').set.call(c, String(args.value == null ? '' : args.value).substring(0, 4000));
+            Object.getOwnPropertyDescriptor(proto, 'value').set.call(c, text);
+            filledIn.set(c, c.value);
             c.dispatchEvent(new Event('input', { bubbles: true }));
             c.dispatchEvent(new Event('change', { bubbles: true }));
             return { ok: true };
         },
 
-        // Marked buttons only. Submit, delete and save buttons are never marked.
+        // Marked buttons only. Never one that submits, or that is marked highlight only.
         page_click: function (args) {
-            var c = control(find(args.id));
+            var element = find(args.id);
+            var c = control(element);
             if (!c || !(c.tagName === 'BUTTON' || c.tagName === 'A' || c.getAttribute('role') === 'button' || c.getAttribute('role') === 'menuitem' || c.tagName === 'LI')) {
                 return { ok: false, error: 'There is no marked button with that id on this page.' };
             }
-            if (!canClick(c)) {
+            if (pointOnly(element) || !canClick(c)) {
                 return { ok: false, error: 'That button cannot be clicked for the customer.' };
+            }
+            var problem = leaveProblem(element);
+            if (problem) {
+                return problem;
             }
             c.click();
             return { ok: true };
@@ -157,13 +275,25 @@
 
         // On another listed site: a marked link to the same site. (On the help desk the server handles navigation.)
         page_navigate: function (args) {
-            var c = control(find(args.page));
+            var element = find(args.page);
+            var c = control(element);
             if (!c || c.tagName !== 'A' || !c.href) {
                 return { ok: false, error: 'There is no marked link with that id on this page.' };
+            }
+            if (pointOnly(element)) {
+                return { ok: false, error: 'That link cannot be opened for the customer.' };
             }
             var target = new URL(c.href, location.href);
             if (target.origin !== location.origin) {
                 return { ok: false, error: 'That link leaves this site.' };
+            }
+            var problem = leaveProblem(element);
+            if (problem) {
+                return problem;
+            }
+            if (appMode()) {
+                c.click();   // the app changes the page itself, without loading again
+                return { ok: true };
             }
             setTimeout(function () { location.assign(target.href); }, 50);
             return { ok: true };

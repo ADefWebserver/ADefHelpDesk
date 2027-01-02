@@ -50,10 +50,28 @@ The owner of the site then:
    <script src="https://<your-help-desk>/js/screen-help-client.js" defer></script>
    ```
 
-2. Marks the controls the AI may see and use with `data-ai-id`, for example `<a href="/orders" data-ai-id="orders-link">Orders</a>` or `<input name="city" data-ai-id="city-field">`. Do not mark password fields or buttons that submit, save or delete.
+2. Marks the controls the AI may see and use with `data-ai-id`, for example `<a href="/orders" data-ai-id="orders-link">Orders</a>` or `<input name="city" data-ai-id="city-field">`. Do not mark password fields or buttons that delete. Add `data-ai-use="highlight"` to a control that the AI may point at but never use, such as a button that saves, sends or pays.
 3. If the site has a Content Security Policy, allows the help desk's address in `script-src` and `connect-src`.
 
-Nothing happens on the site until a customer allows help in the chat and opens the site from the link the chat shows. Taking the site's address off its knowledgebase page stops any running session at once.
+**A site that cannot load scripts from elsewhere** can serve its own copies of `screen-help-client.js` and `page-tools.js`, in the same folder, and name the help desk. Only `connect-src` then needs the help desk's address. Replace both copies when the help desk is updated.
+
+```html
+<script src="/js/screen-help-client.js" data-help-desk="https://<your-help-desk>" defer></script>
+```
+
+**A site that is an app**, which changes pages without loading them and holds the user's own work, can set `<html data-ai-mode="app">`:
+
+| | Normal | `data-ai-mode="app"` |
+|---|---|---|
+| The AI gets | The page title, the path, all headings | No title, only the first part of the path, only headings with `data-ai-heading` |
+| Moving to a page | Loads the address | Clicks the link |
+| Filling in a field that has text | Replaces the text | Refused |
+| While a dialog (`role="dialog"`) is open | Everything marked can be used | Only what is in the topmost dialog |
+| A link, or a control with `data-ai-leaves`, while there is unsaved text | Used | Refused. Mark the buttons that save with `data-ai-saves` |
+
+Load `page-tools.js` with the page in this mode, because it notices only the typing that happens after it was loaded. What a field holds is never sent.
+
+Nothing happens on the site until a customer allows help in the chat, opens the site from the link the chat shows, and chooses **Allow** in the question on the page. The question is there because anyone can send such a link: the chat behind it would see and use the page. The link does nothing when the page is shown inside a frame. Taking the site's address off its knowledgebase page stops any running session at once.
 
 If the help desk runs behind a proxy, set `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownNetworks` so that the customer's own IP address is recorded with a consent, not the proxy's.
 
