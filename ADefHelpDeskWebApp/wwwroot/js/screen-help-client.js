@@ -142,7 +142,10 @@
         var text = document.createElement('span');
         text.textContent = (session.aiName || 'The assistant') + ' is helping you on this page';
         bar.appendChild(text);
-        bar.appendChild(button('Stop', function () { end(session, true); }));
+        bar.appendChild(button('Stop', function () {
+            attempt++;   // also drops a connect() that has not answered yet
+            end(session, true);
+        }));
         document.body.appendChild(bar);
     }
 
@@ -211,7 +214,6 @@
 
     function end(session, tellHelpDesk) {
         stopped = true;
-        attempt++;      // also drops a connect() that has not answered yet
         generation++;   // a waiting step of this session must not run in a later one
         current = null;
         forget();

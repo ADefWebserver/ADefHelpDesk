@@ -27,24 +27,24 @@
         return Array.prototype.slice.call(document.querySelectorAll(selector));
     }
 
-    // Which of two dialogs is in front where they overlap. b comes later in the page, so it is in
-    // front unless the screen shows otherwise.
-    function inFront(a, b) {
-        if (a.contains(b)) {
-            return b;
+    // Whether dialog b covers dialog a: it is inside a, or in front of it where they overlap
+    function covers(b, a) {
+        if (a.contains(b) || b.contains(a)) {
+            return a.contains(b);
         }
         var ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
         var left = Math.max(ra.left, rb.left, 0), right = Math.min(ra.right, rb.right, window.innerWidth);
         var top = Math.max(ra.top, rb.top, 0), bottom = Math.min(ra.bottom, rb.bottom, window.innerHeight);
         if (left >= right || top >= bottom) {
-            return b;
+            return false;
         }
         var stack = document.elementsFromPoint((left + right) / 2, (top + bottom) / 2);
         for (var i = 0; i < stack.length; i++) {
-            if (b.contains(stack[i])) { return b; }
-            if (a.contains(stack[i])) { return a; }
+            if (b.contains(stack[i])) { return true; }
+            if (a.contains(stack[i])) { return false; }
         }
-        return b;
+        // The screen does not tell: the later one in the page is in front
+        return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
     }
 
     // App mode: the topmost dialog on the screen. What is behind it can't be used.
@@ -53,7 +53,10 @@
             return null;
         }
         var dialogs = list('[role="dialog"]').filter(function (d) { return d.getClientRects().length > 0; });
-        return dialogs.length > 0 ? dialogs.reduce(inFront) : null;
+        var free = dialogs.filter(function (a) {
+            return !dialogs.some(function (b) { return b !== a && covers(b, a); });
+        });
+        return free.pop() || dialogs.pop() || null;
     }
 
     function marked() {
