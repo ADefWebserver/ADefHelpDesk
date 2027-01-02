@@ -65,10 +65,21 @@
             return null;
         }
         var dialogs = list('[role="dialog"]').filter(function (d) { return d.getClientRects().length > 0; });
-        var free = dialogs.filter(function (a) {
-            return !dialogs.some(function (b) { return b !== a && covers(b, a); });
-        });
-        return free.filter(reachable).pop() || free.pop() || dialogs.pop() || null;
+        if (dialogs.length < 2) {
+            return dialogs[0] || null;
+        }
+        // A frame that lets clicks through is not found at a point, so for this moment none does
+        var solid = document.createElement('style');
+        solid.textContent = '[role="dialog"] { pointer-events: auto !important; }';
+        document.head.appendChild(solid);
+        try {
+            var free = dialogs.filter(function (a) {
+                return !dialogs.some(function (b) { return b !== a && covers(b, a); });
+            });
+            return free.filter(reachable).pop() || free.pop() || dialogs.pop();
+        } finally {
+            solid.remove();
+        }
     }
 
     function marked() {
