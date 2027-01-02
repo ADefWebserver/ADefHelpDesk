@@ -620,9 +620,11 @@ namespace ADefHelpDeskWebApp.NextGen
         public const string IdleClose = "Closed because we didn't hear back. Reply here if you still need help.";
         public const string NotEnglish = "Sorry, I can only help in English for now. Please write in English, or send this to the team.";
         public static string SiteNotReady(string site) => $"I couldn't connect to {site}. I'll explain the steps here instead.";
-        public const string ConsentTextVersion = "2026-12-26";
+        public const string ConsentTextVersion = "2027-01-01";   // the date the text below last changed: it is stored with every approval
         public static string Consent(string aiName, string site) =>
-            $"{aiName} would like to help you on {site}: highlight things, move between pages and fill in fields. It can't see your passwords, other websites or other programs. You can stop it at any time. We record this approval with your IP address.";
+            $"{aiName} would like to help you on {site}: highlight things, move between pages and fill in fields. It sees the page's headings and the names of its buttons and fields, not what you typed. It can't see your passwords, other websites or other programs. You can stop it at any time. We record this approval with your IP address.";
+        public static string HelpConnected(string aiName) => $"{aiName} can now help you on the page you came from. You can stop it here or there.";
+        public const string HelpEnded = "The help on the page has ended.";
         public const string Busy = "I'm still working on your last message. Please wait a moment.";
         public const string NotAvailable = "Asking questions here is not available right now.";
         public const string Empty = "Please type your question.";

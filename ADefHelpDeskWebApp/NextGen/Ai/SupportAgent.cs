@@ -78,6 +78,21 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
             public bool? IsEnglish { get; set; }
         }
 
+        private sealed class PageResultJson
+        {
+            public bool Ok { get; set; }
+        }
+
+        /// <summary>
+        /// True when the AI did something on the customer's page in this answer. Looking at it
+        /// (page_outline) does not count. The result is read, because a page that refuses is not
+        /// an error for the tool loop. It comes bare from the help desk's own page and inside
+        /// page_result tags from another site.
+        /// </summary>
+        internal static bool UsedPage(IEnumerable<AiToolCall> calls) =>
+            calls.Any(x => !x.Failed && x.Name.StartsWith("page_", StringComparison.Ordinal) && x.Name != "page_outline"
+                && AiJson.Read<PageResultJson>(x.Result)?.Ok == true);
+
         public async Task<AgentReply> AnswerAsync(AgentRequest request, CancellationToken ct = default)
         {
             var options = await _settings.GetAsync(ct);
@@ -136,12 +151,14 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
                 }
             }
 
+            var calls = new List<AiToolCall>();
             var watch = Stopwatch.StartNew();
             long loggedInput = 0;
             long loggedOutput = 0;
 
             Task OnToolCall(AiToolCall call)
             {
+                calls.Add(call);
                 loggedInput += call.InputTokens;
                 loggedOutput += call.OutputTokens;
 
@@ -205,7 +222,8 @@ namespace ADefHelpDeskWebApp.NextGen.Ai
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
 
-                if (answered && sources.Count == 0)
+                // Something done on the customer's page needs no help page behind it
+                if (answered && sources.Count == 0 && !UsedPage(calls))
                 {
                     answered = false;
                     answer += "\n\n*I could not find this in our help pages, so I can't be sure it is right. You can send this to the team to check.*";

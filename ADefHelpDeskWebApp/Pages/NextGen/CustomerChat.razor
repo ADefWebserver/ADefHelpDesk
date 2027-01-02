@@ -169,7 +169,7 @@ else
                     @* Nothing is allowed until the customer ticks the box and clicks Allow, and the approval has been recorded *@
                     <div class="dx-consent">
                         <h2 class="dx-h2">Let @AiName help on @(ConsentSite.IsHelpDesk ? "this page" : "that site")?</h2>
-                        @if (Sites.Count > 1)
+                        @if (Sites.Count > 1 && OpenerOrigin == null)
                         {
                             <div class="dx-field">
                                 <label for="ng-consent-site">Where</label>
@@ -181,14 +181,18 @@ else
                                 </select>
                             </div>
                         }
-                        <p style="margin: 0">@AiName would like to help you on <strong>@(ConsentSite.IsHelpDesk ? "this help desk" : ConsentSite.Origin)</strong>: highlight things, move between pages and fill in fields.</p>
-                        <p style="margin: 0">It can't see your passwords, other websites or other programs. You can stop it at any time. We record this approval with your IP address.</p>
+                        <p style="margin: 0">@ScreenText.Consent(AiName, ConsentSite.IsHelpDesk ? "this help desk" : ConsentSite.Origin)</p>
                         <label class="dx-check"><input type="checkbox" @bind="ConsentTicked" /> I agree to this for the next 30 minutes</label>
                         <div class="dx-row">
                             <button type="button" class="dx-btn dx-btn-blue" disabled="@(!ConsentTicked || Busy)" @onclick="AllowScreenHelp">Allow</button>
-                            <button type="button" class="dx-btn" @onclick="@(() => ConsentSite = null)">No thanks</button>
+                            <button type="button" class="dx-btn" @onclick="@(() => CancelAttempt())">No thanks</button>
                         </div>
                     </div>
+                }
+
+                @if (Connecting)
+                {
+                    <div class="dx-note dx-note-info" role="status"><span>Connecting to the page you came from&hellip;</span></div>
                 }
 
                 @if (PairingLink != null)
@@ -220,7 +224,7 @@ else
                             <button type="button" class="dx-btn" @onclick="SendToTeam">Send to the team</button>
                             @if (Sites.Count > 0 && Session == null && ConsentSite == null)
                             {
-                                <button type="button" class="dx-btn" @onclick="AskConsent">Show me on the page</button>
+                                <button type="button" class="dx-btn" disabled="@Asking" @onclick="AskConsent">Show me on the page</button>
                             }
                         }
                     }
@@ -382,6 +386,14 @@ else
     bool ConsentTicked = false;
     string PairingLink;
     DateTime? PairingUntil;
+    string OpenerOrigin;          // the listed site that opened this window, when it answered
+    bool Asking = false;
+    bool Connecting = false;
+    int RefreshId;
+    int Attempt;                  // the current try to start screen help; a step of an older one stops
+    CancellationTokenSource Pairing;   // the wait for the page's answer, ended when the try is called off
+    CancellationTokenSource Watch;
+    (bool, int?, int?, bool, bool, int?) ScrolledFor;
     Func<string, string, Task<string>> PageRunner;
     int PageRunnerTaskId;
     DotNetObjectReference<CustomerChat> WebMcpPage;
@@ -427,18 +439,43 @@ else
         Loaded = true;
     }
 
-    async Task RefreshScreenHelpAsync()
+    /// <summary>
+    /// False when nothing was learned: a newer refresh started meanwhile, or the regular check
+    /// could not read the state. That does not mean that the help has ended.
+    /// </summary>
+    async Task<bool> RefreshScreenHelpAsync(bool regularCheck = false)
     {
+        int mine = ++RefreshId;
+        IReadOnlyList<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite> sites = new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
+        ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenSessionInfo session = null;
+
         try
         {
-            Sites = View != null && View.State == AiTicketState.Chatting ? await _ScreenHelp.ListSitesAsync() : new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
-            Session = View != null ? await _ScreenHelp.ActiveAsync(Actor, View.TaskId) : null;
+            if (View != null)
+            {
+                int taskId = View.TaskId;
+                var listed = View.State == AiTicketState.Chatting ? await _ScreenHelp.ListSitesAsync() : sites;
+                session = await _ScreenHelp.ActiveAsync(Actor, taskId);
+                sites = listed;
+            }
         }
         catch (Exception)
         {
-            Sites = new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
-            Session = null;
+            if (regularCheck)
+            {
+                return false;   // the next check tries again
+            }
+
+            session = null;
         }
+
+        if (mine != RefreshId)
+        {
+            return false;
+        }
+
+        Sites = sites;
+        Session = session;
 
         if (Session == null)
         {
@@ -467,30 +504,135 @@ else
                 PairingLink = null;
                 Notice = ScreenText.SiteNotReady(Session.SiteOrigin);
                 NoticeIsProblem = true;
-                await _ScreenHelp.RevokeAsync(Actor, View.TaskId);
+                int expired = Session.SessionId;
                 Session = null;
+                await _ScreenHelp.WithdrawAsync(Actor, View.TaskId, expired);   // only this one: a new approval can start meanwhile
             }
+        }
+
+        return true;
+    }
+
+    // The customer can also stop the help on the other site's page, or let the link run out.
+    // Without this, the chat would notice only at its next message.
+    async Task WatchSessionAsync(CancellationToken ct)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
+
+            while (await timer.WaitForNextTickAsync(ct))
+            {
+                await InvokeAsync(async () =>
+                {
+                    if (Busy || Session == null || ct.IsCancellationRequested)
+                    {
+                        return;   // an answer that is being written refreshes this itself
+                    }
+
+                    bool connected = Session.Connected;
+
+                    if (await RefreshScreenHelpAsync(regularCheck: true) && Session == null && connected)
+                    {
+                        Notice = ScreenText.HelpEnded;
+                        NoticeIsProblem = false;
+                    }
+
+                    StateHasChanged();
+                });
+
+                if (Session == null)
+                {
+                    break;
+                }
+            }
+        }
+        catch (Exception)
+        {
+            // The page was closed
+        }
+        finally
+        {
+            Watch = null;
         }
     }
 
-    void AskConsent()
+    /// <summary>
+    /// Ends a try to start screen help that is still under way: the customer pressed Stop or
+    /// No thanks, or left the conversation. Its next step sees that and goes no further.
+    /// </summary>
+    int CancelAttempt()
     {
+        Asking = false;
+        Connecting = false;
+        ConsentSite = null;
+        PairingLink = null;
+        int next = ++Attempt;
+        Pairing?.Cancel();
+        return next;
+    }
+
+    async Task AskConsent()
+    {
+        int mine = CancelAttempt();
+        Asking = true;
+        OpenerOrigin = null;
+
+        try
+        {
+            // Did one of the listed sites open this window? Then the help starts there, without a second tab.
+            var origins = Sites.Where(x => !x.IsHelpDesk).Select(x => x.Origin).ToArray();
+            string found = origins.Length == 0 ? null : await JSRuntime.InvokeAsync<string>("adhdOpener.find", new object[] { origins });
+
+            if (mine == Attempt)
+            {
+                OpenerOrigin = origins.FirstOrDefault(x => x == found);
+            }
+        }
+        catch (Exception)
+        {
+            // Then the customer gets the link
+        }
+
+        if (mine != Attempt)
+        {
+            return;
+        }
+
+        Asking = false;
         ConsentTicked = false;
-        ConsentSite = Sites.FirstOrDefault();
+        ConsentSite = Sites.FirstOrDefault(x => x.Origin == OpenerOrigin) ?? Sites.FirstOrDefault();
     }
 
     async Task AllowScreenHelp()
     {
-        if (ConsentSite == null || !ConsentTicked || View == null)
+        if (ConsentSite == null || !ConsentTicked || View == null || Busy)
         {
             return;
         }
 
         Busy = true;
+        int mine = ++Attempt;
         var site = ConsentSite;
-        var grant = await _ScreenHelp.GrantAsync(Actor, View.TaskId, site.Origin, _ScreenState.Client.IpAddress, _ScreenState.Client.UserAgent, ScreenText.ConsentTextVersion);
-        ConsentSite = null;
+        bool byOpener = site.Origin == OpenerOrigin;
+        int taskId = View.TaskId;
+        PairingUntil = DateTime.UtcNow.Add(ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService.CodeLength);
+        var grant = await _ScreenHelp.GrantAsync(Actor, taskId, site.Origin, _ScreenState.Client.IpAddress, _ScreenState.Client.UserAgent, ScreenText.ConsentTextVersion);
+
+        if (mine != Attempt)
+        {
+            // Called off while the approval was being recorded: nothing may start
+            if (grant.Ok)
+            {
+                await _ScreenHelp.WithdrawAsync(Actor, taskId, grant.SessionId);
+            }
+
+            Busy = false;
+            return;
+        }
+
         Busy = false;
+        ConsentSite = null;
 
         if (!grant.Ok)
         {
@@ -502,26 +644,120 @@ else
         if (site.IsHelpDesk)
         {
             // The chat moves to the docked panel, which stays open on every page
-            _ScreenState.Dock(View.TaskId);
+            _ScreenState.Dock(taskId);
             return;
         }
 
-        // Another listed site: the code travels after the #, which browsers do not send to servers
-        PairingLink = site.Origin + "/#adhd-help=" + Uri.EscapeDataString(grant.PairingCode ?? "");
-        PairingUntil = DateTime.UtcNow.Add(ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService.CodeLength);
+        Notice = "";
+        bool paired = false;
+
+        if (byOpener)
+        {
+            // The bar with Stop comes before the code: help never starts without a way to end it here
+            Connecting = true;
+            await RefreshScreenHelpAsync();
+
+            if (mine != Attempt || Session == null)
+            {
+                await StartFailedAsync(mine, taskId, grant.SessionId);
+                return;
+            }
+
+            StateHasChanged();
+
+            try
+            {
+                using var wait = new CancellationTokenSource();
+                Pairing = wait;
+
+                try
+                {
+                    paired = await JSRuntime.InvokeAsync<bool>("adhdOpener.pair", wait.Token, site.Origin, grant.PairingCode);
+                }
+                finally
+                {
+                    if (Pairing == wait)
+                    {
+                        Pairing = null;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Called off, or the chat's window can't be reached any more. The page may have the code already
+                await StartFailedAsync(mine, taskId, grant.SessionId);
+                return;
+            }
+
+            if (mine != Attempt)
+            {
+                // Stopped, left or closed meanwhile: the page must not go on without a Stop here
+                await _ScreenHelp.WithdrawAsync(Actor, taskId, grant.SessionId);
+                return;
+            }
+
+            Connecting = false;
+
+            if (Session == null)
+            {
+                return;   // stopped on the page, or the conversation was closed
+            }
+        }
+
+        if (!paired)
+        {
+            // The code travels after the #, which browsers do not send to servers
+            PairingLink = site.Origin + "/#adhd-help=" + Uri.EscapeDataString(grant.PairingCode ?? "");
+        }
+
         await RefreshScreenHelpAsync();
+
+        if (mine != Attempt)
+        {
+            await _ScreenHelp.WithdrawAsync(Actor, taskId, grant.SessionId);
+            return;
+        }
+
+        if (paired && Session != null)
+        {
+            Notice = ScreenText.HelpConnected(AiName);
+            NoticeIsProblem = false;
+        }
+    }
+
+    async Task StartFailedAsync(int mine, int taskId, int sessionId)
+    {
+        await _ScreenHelp.WithdrawAsync(Actor, taskId, sessionId);
+
+        if (mine == Attempt)
+        {
+            int next = CancelAttempt();
+            await RefreshScreenHelpAsync();
+
+            if (next == Attempt)
+            {
+                Notice = "The help could not start. Please try again.";
+                NoticeIsProblem = true;
+            }
+        }
     }
 
     async Task StopScreenHelp()
     {
+        int next = CancelAttempt();
+
         if (View != null)
         {
             await _ScreenHelp.RevokeAsync(Actor, View.TaskId);
         }
 
         await RefreshScreenHelpAsync();
-        Notice = "Stopped. " + AiName + " can no longer see or use the page.";
-        NoticeIsProblem = false;
+
+        if (next == Attempt)
+        {
+            Notice = "Stopped. " + AiName + " can no longer see or use the page.";
+            NoticeIsProblem = false;
+        }
     }
 
     // The docked panel is the customer's page for the AI's page tools
@@ -638,6 +874,9 @@ else
     public void Dispose()
     {
         _ScreenState.Changed -= OnScreenStateChanged;
+        ++Attempt;
+        Pairing?.Cancel();
+        Watch?.Cancel();
 
         if (PageRunner != null)
         {
@@ -664,6 +903,22 @@ else
                 SpeechSupported = false;
             }
         }
+
+        if (Watch == null && !Docked && Session is { IsHelpDesk: false })
+        {
+            Watch = new CancellationTokenSource();
+            _ = WatchSessionAsync(Watch.Token);
+        }
+
+        // Only for something new in the conversation: a customer may be reading older replies
+        var shown = (Loaded, View?.TaskId, View?.Messages.Count, Busy, Docked, _ScreenState.DockedTaskId);
+
+        if (shown == ScrolledFor)
+        {
+            return;
+        }
+
+        ScrolledFor = shown;
 
         try
         {
@@ -827,6 +1082,7 @@ else
 
     async Task Open(int taskId)
     {
+        CancelAttempt();
         View = await _Conversations.GetAsync(Actor, taskId);
         PendingId = Guid.Empty;
         Text = "";
@@ -837,9 +1093,11 @@ else
 
     async Task NewQuestion()
     {
+        CancelAttempt();
         View = null;
         PendingId = Guid.Empty;
         Text = "";
+        await RefreshScreenHelpAsync();   // running help belongs to the conversation that was left
         await RefreshStartAsync();
         await ConversationChanged.InvokeAsync(null);
     }
