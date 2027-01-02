@@ -215,6 +215,9 @@
                 }),
                 button('No', function () {
                     attempt++;   // also drops an older link that has not connected yet
+                    if (current && !bar) {
+                        end(current, true);   // or one that is still loading the page tools
+                    }
                     hideQuestion();
                 })
             ]);
