@@ -185,7 +185,7 @@ else
                         <label class="dx-check"><input type="checkbox" @bind="ConsentTicked" /> I agree to this for the next 30 minutes</label>
                         <div class="dx-row">
                             <button type="button" class="dx-btn dx-btn-blue" disabled="@(!ConsentTicked || Busy)" @onclick="AllowScreenHelp">Allow</button>
-                            <button type="button" class="dx-btn" @onclick="@(() => ConsentSite = null)">No thanks</button>
+                            <button type="button" class="dx-btn" @onclick="@(() => CancelAttempt())">No thanks</button>
                         </div>
                     </div>
                 }
@@ -390,6 +390,7 @@ else
     bool Asking = false;
     bool Connecting = false;
     int RefreshId;
+    int Attempt;                  // the current try to start screen help; a step of an older one stops
     CancellationTokenSource Watch;
     (bool, int?, int?, bool, bool, int?) ScrolledFor;
     Func<string, string, Task<string>> PageRunner;
@@ -554,8 +555,22 @@ else
         }
     }
 
+    /// <summary>
+    /// Ends a try to start screen help that is still under way: the customer pressed Stop or
+    /// No thanks, or left the conversation. Its next step sees that and goes no further.
+    /// </summary>
+    int CancelAttempt()
+    {
+        Asking = false;
+        Connecting = false;
+        ConsentSite = null;
+        PairingLink = null;
+        return ++Attempt;
+    }
+
     async Task AskConsent()
     {
+        int mine = CancelAttempt();
         Asking = true;
         OpenerOrigin = null;
 
@@ -564,11 +579,20 @@ else
             // Did one of the listed sites open this window? Then the help starts there, without a second tab.
             var origins = Sites.Where(x => !x.IsHelpDesk).Select(x => x.Origin).ToArray();
             string found = origins.Length == 0 ? null : await JSRuntime.InvokeAsync<string>("adhdOpener.find", new object[] { origins });
-            OpenerOrigin = origins.FirstOrDefault(x => x == found);
+
+            if (mine == Attempt)
+            {
+                OpenerOrigin = origins.FirstOrDefault(x => x == found);
+            }
         }
         catch (Exception)
         {
             // Then the customer gets the link
+        }
+
+        if (mine != Attempt)
+        {
+            return;
         }
 
         Asking = false;
@@ -578,18 +602,33 @@ else
 
     async Task AllowScreenHelp()
     {
-        if (ConsentSite == null || !ConsentTicked || View == null)
+        if (ConsentSite == null || !ConsentTicked || View == null || Busy)
         {
             return;
         }
 
         Busy = true;
+        int mine = ++Attempt;
         var site = ConsentSite;
+        bool byOpener = site.Origin == OpenerOrigin;
         int taskId = View.TaskId;
         PairingUntil = DateTime.UtcNow.Add(ADefHelpDeskWebApp.NextGen.ScreenHelp.ScreenHelpService.CodeLength);
-        var grant = await _ScreenHelp.GrantAsync(Actor, View.TaskId, site.Origin, _ScreenState.Client.IpAddress, _ScreenState.Client.UserAgent, ScreenText.ConsentTextVersion);
-        ConsentSite = null;
+        var grant = await _ScreenHelp.GrantAsync(Actor, taskId, site.Origin, _ScreenState.Client.IpAddress, _ScreenState.Client.UserAgent, ScreenText.ConsentTextVersion);
+
+        if (mine != Attempt)
+        {
+            // Called off while the approval was being recorded: nothing may start
+            if (grant.Ok)
+            {
+                await _ScreenHelp.RevokeAsync(Actor, taskId);
+            }
+
+            Busy = false;
+            return;
+        }
+
         Busy = false;
+        ConsentSite = null;
 
         if (!grant.Ok)
         {
@@ -601,17 +640,36 @@ else
         if (site.IsHelpDesk)
         {
             // The chat moves to the docked panel, which stays open on every page
-            _ScreenState.Dock(View.TaskId);
+            _ScreenState.Dock(taskId);
             return;
         }
 
         Notice = "";
         bool paired = false;
 
-        if (site.Origin == OpenerOrigin)
+        if (byOpener)
         {
+            // The bar with Stop comes before the code: help never starts without a way to end it here
             Connecting = true;
             await RefreshScreenHelpAsync();
+
+            if (mine != Attempt || Session == null)
+            {
+                if (mine == Attempt || View?.TaskId != taskId)
+                {
+                    await _ScreenHelp.RevokeAsync(Actor, taskId);
+                }
+
+                if (mine == Attempt)
+                {
+                    Connecting = false;
+                    Notice = "The help could not start. Please try again.";
+                    NoticeIsProblem = true;
+                }
+
+                return;
+            }
+
             StateHasChanged();
 
             try
@@ -623,11 +681,22 @@ else
                 paired = false;
             }
 
+            if (mine != Attempt)
+            {
+                // Stopped, which already ended it, or the customer left and has no Stop here any more
+                if (View?.TaskId != taskId)
+                {
+                    await _ScreenHelp.RevokeAsync(Actor, taskId);
+                }
+
+                return;
+            }
+
             Connecting = false;
 
-            if (View?.TaskId != taskId || Session == null)
+            if (Session == null)
             {
-                return;   // stopped, or another conversation was opened meanwhile
+                return;   // stopped on the page, or the conversation was closed
             }
         }
 
@@ -639,7 +708,7 @@ else
 
         await RefreshScreenHelpAsync();
 
-        if (paired && Session != null)
+        if (paired && mine == Attempt && Session != null)
         {
             Notice = ScreenText.HelpConnected(AiName);
             NoticeIsProblem = false;
@@ -648,6 +717,8 @@ else
 
     async Task StopScreenHelp()
     {
+        CancelAttempt();
+
         if (View != null)
         {
             await _ScreenHelp.RevokeAsync(Actor, View.TaskId);
@@ -772,6 +843,7 @@ else
     public void Dispose()
     {
         _ScreenState.Changed -= OnScreenStateChanged;
+        ++Attempt;
         Watch?.Cancel();
 
         if (PageRunner != null)
@@ -978,6 +1050,7 @@ else
 
     async Task Open(int taskId)
     {
+        CancelAttempt();
         View = await _Conversations.GetAsync(Actor, taskId);
         PendingId = Guid.Empty;
         Text = "";
@@ -988,9 +1061,11 @@ else
 
     async Task NewQuestion()
     {
+        CancelAttempt();
         View = null;
         PendingId = Guid.Empty;
         Text = "";
+        await RefreshScreenHelpAsync();   // running help belongs to the conversation that was left
         await RefreshStartAsync();
         await ConversationChanged.InvokeAsync(null);
     }
