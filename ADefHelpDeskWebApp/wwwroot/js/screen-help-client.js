@@ -161,6 +161,8 @@
         question.tabIndex = -1;
         question.addEventListener('keydown', function (event) {
             if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();   // Escape must not also close something on the page
                 hideQuestion();   // the same as No or Close
             }
         });
@@ -204,7 +206,8 @@
                     var started = connect(code);
                     var mine = attempt;
                     started.then(function (ok) {
-                        if (!ok && mine === attempt) {   // not when Stop or a newer link came first
+                        // Not when Stop or a newer link came first, or a newer link is being asked about
+                        if (!ok && mine === attempt && !question) {
                             showQuestion('status', 'Screen help could not start. The link works once, for 2 minutes. In the help desk chat, allow help again to get a new one.',
                                 [button('Close', hideQuestion)]);
                         }
