@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<!-- A small "other website" with every kind of mark, to check page-tools.js and
+     screen-help-client.js in a browser. Serve it from another port than the help desk:
+
+       other-site.html?desk=http://localhost:5000             scripts from the help desk
+       other-site.html?desk=http://localhost:5000&own=/js/    the site's own copies
+       &mode=app                                              data-ai-mode="app"           -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Secret page title</title>
+<script>
+    var options = new URLSearchParams(location.search);
+    if (options.get('mode')) { document.documentElement.setAttribute('data-ai-mode', options.get('mode')); }
+    var desk = options.get('desk'), own = options.get('own');
+    if (own) {
+        document.write('<script src="' + own + 'page-tools.js"><\/script>');
+        document.write('<script src="' + own + 'screen-help-client.js" data-help-desk="' + desk + '"><\/script>');
+    } else if (desk) {
+        document.write('<script src="' + desk + '/js/screen-help-client.js"><\/script>');
+    }
+</script>
+<style>body { font: 16px sans-serif; margin: 24px } [hidden] { display: none !important } .dialog { position: fixed; inset: 120px 30%; background: #fff; border: 1px solid; padding: 20px }</style>
+</head>
+<body>
+<h1>Secret story title</h1>
+<h2 data-ai-heading>Your stories</h2>
+<nav><a href="/other/secret-chapter" data-ai-id="nav-other" id="nav">Other page</a> <a href="https://elsewhere.example/" data-ai-id="nav-away">Elsewhere</a></nav>
+<p><label for="title">Title</label> <input id="title" maxlength="20" data-ai-id="title"></p>
+<p><label for="synopsis">Synopsis</label> <textarea id="synopsis" data-ai-id="synopsis"></textarea></p>
+<p><label for="key">Key</label> <input id="key" type="password" data-ai-id="key"></p>
+<p><label for="note">Note</label> <input id="note" data-ai-id="note" data-ai-use="highlight"></p>
+<p>
+    <button type="button" id="open" data-ai-id="open-dialog">New character</button>
+    <button type="button" id="tab" data-ai-id="tab" data-ai-leaves>Chapters</button>
+    <button type="button" id="save" data-ai-id="save" data-ai-use="highlight" data-ai-saves>Save</button>
+    <span style="display: contents" data-ai-id="wrapped"><button type="button" id="inner">Wrapped</button></span>
+    <span data-ai-id="wrapped-save" data-ai-use="highlight"><button type="button" id="inner-save">Wrapped save</button></span>
+</p>
+<div class="dialog" role="dialog" id="dialog" hidden>
+    <input data-ai-id="name" id="name" aria-label="Name">
+    <button type="button" data-ai-id="dialog-save" id="dialog-save" data-ai-use="highlight" data-ai-saves>Save character</button>
+</div>
+<script>
+    window.clicks = [];
+    document.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { window.clicks.push(b.id); } });
+    document.getElementById('open').addEventListener('click', function () { document.getElementById('dialog').hidden = false; });
+    if (options.get('mode') === 'app') {
+        document.getElementById('nav').addEventListener('click', function (e) { e.preventDefault(); history.pushState(null, '', this.href); });
+    }
+</script>
+</body>
+</html>
