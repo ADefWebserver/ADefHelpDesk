@@ -48,7 +48,7 @@
     document.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) { window.clicks.push(b.id); } });
     document.getElementById('open').addEventListener('click', function () { document.getElementById('dialog').hidden = false; });
     // A save that works tells the page tools so. ?save=fails tries one that does not.
-    function saved(area) { if (options.get('save') !== 'fails' && window.adhdPageTools.saved) { window.adhdPageTools.saved(area); } }
+    function saved(area) { if (options.get('save') !== 'fails' && window.adhdPageTools && window.adhdPageTools.saved) { window.adhdPageTools.saved(area); } }
     document.getElementById('save').addEventListener('click', function () { saved(); });
     document.getElementById('dialog-save').addEventListener('click', function () { saved('#dialog'); });
     if (options.get('mode') === 'app') {

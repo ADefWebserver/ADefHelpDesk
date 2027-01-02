@@ -201,8 +201,10 @@
             [
                 button('Allow', function () {
                     hideQuestion();
-                    connect(code).then(function (ok) {
-                        if (!ok) {
+                    var started = connect(code);
+                    var mine = attempt;
+                    started.then(function (ok) {
+                        if (!ok && mine === attempt) {   // not when Stop or a newer link came first
                             showQuestion('status', 'Screen help could not start. The link works once, for 2 minutes. In the help desk chat, allow help again to get a new one.',
                                 [button('Close', hideQuestion)]);
                         }
