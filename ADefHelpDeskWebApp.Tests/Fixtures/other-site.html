@@ -60,9 +60,9 @@
         var m = e.data;
         if (e.origin !== desk || !helpWindow || e.source !== helpWindow || !m || m.v !== 1 || !window.adhdScreenHelp) { return; }
         if (m.type === 'adhd-help-hello') {
-            e.source.postMessage({ type: 'adhd-help-ready', v: 1 }, desk);
+            e.source.postMessage({ type: 'adhd-help-ready', v: 1, id: m.id }, desk);
         } else if (m.type === 'adhd-help-pair' && /^[A-Za-z0-9_-]{20,200}$/.test(m.code)) {
-            window.adhdScreenHelp.connect(m.code).then(function (ok) { e.source.postMessage({ type: 'adhd-help-paired', v: 1, ok: ok }, desk); });
+            window.adhdScreenHelp.connect(m.code).then(function (ok) { e.source.postMessage({ type: 'adhd-help-paired', v: 1, id: m.id, ok: ok }, desk); });
         }
     });
     if (options.get('mode') === 'app') {

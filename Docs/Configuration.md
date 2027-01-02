@@ -93,14 +93,14 @@ window.addEventListener('message', (e) => {
     const m = e.data;
     if (e.origin !== helpDesk || !helpWindow || e.source !== helpWindow || !m || m.v !== 1 || !window.adhdScreenHelp) { return; }
     if (m.type === 'adhd-help-hello') {
-        e.source.postMessage({ type: 'adhd-help-ready', v: 1 }, helpDesk);
+        e.source.postMessage({ type: 'adhd-help-ready', v: 1, id: m.id }, helpDesk);
     } else if (m.type === 'adhd-help-pair') {
-        window.adhdScreenHelp.connect(m.code).then((ok) => e.source.postMessage({ type: 'adhd-help-paired', v: 1, ok }, helpDesk));
+        window.adhdScreenHelp.connect(m.code).then((ok) => e.source.postMessage({ type: 'adhd-help-paired', v: 1, id: m.id, ok }, helpDesk));
     }
 });
 ```
 
-Keep both checks, of the address and of the window: `connect()` does not ask the customer, so it must only get a code that comes from the help desk. The site must be listed in the knowledgebase, and a `Cross-Origin-Opener-Policy` header on either site can cut the connection between the two windows.
+Send the `id` back: the chat ignores an answer without it. Keep both checks, of the address and of the window: `connect()` does not ask the customer, so it must only get a code that comes from the help desk. The site must be listed in the knowledgebase, and a `Cross-Origin-Opener-Policy` header on either site can cut the connection between the two windows.
 
 If the help desk runs behind a proxy, set `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownNetworks` so that the customer's own IP address is recorded with a consent, not the proxy's.
 

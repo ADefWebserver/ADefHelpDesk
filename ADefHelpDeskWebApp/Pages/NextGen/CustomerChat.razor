@@ -391,6 +391,7 @@ else
     bool Connecting = false;
     int RefreshId;
     CancellationTokenSource Watch;
+    (bool, int?, int?, bool, bool, int?) ScrolledFor;
     Func<string, string, Task<string>> PageRunner;
     int PageRunnerTaskId;
     DotNetObjectReference<CustomerChat> WebMcpPage;
@@ -436,8 +437,11 @@ else
         Loaded = true;
     }
 
-    /// <summary>False when a newer refresh started meanwhile: that one knows better.</summary>
-    async Task<bool> RefreshScreenHelpAsync()
+    /// <summary>
+    /// False when nothing was learned: a newer refresh started meanwhile, or the regular check
+    /// could not read the state. That does not mean that the help has ended.
+    /// </summary>
+    async Task<bool> RefreshScreenHelpAsync(bool regularCheck = false)
     {
         int mine = ++RefreshId;
         IReadOnlyList<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite> sites = new List<ADefHelpDeskWebApp.NextGen.ScreenHelp.HelpSite>();
@@ -455,6 +459,11 @@ else
         }
         catch (Exception)
         {
+            if (regularCheck)
+            {
+                return false;   // the next check tries again
+            }
+
             session = null;
         }
 
@@ -520,7 +529,7 @@ else
 
                     bool connected = Session.Connected;
 
-                    if (await RefreshScreenHelpAsync() && Session == null && connected)
+                    if (await RefreshScreenHelpAsync(regularCheck: true) && Session == null && connected)
                     {
                         Notice = ScreenText.HelpEnded;
                         NoticeIsProblem = false;
@@ -796,6 +805,16 @@ else
             Watch = new CancellationTokenSource();
             _ = WatchSessionAsync(Watch.Token);
         }
+
+        // Only for something new in the conversation: a customer may be reading older replies
+        var shown = (Loaded, View?.TaskId, View?.Messages.Count, Busy, Docked, _ScreenState.DockedTaskId);
+
+        if (shown == ScrolledFor)
+        {
+            return;
+        }
+
+        ScrolledFor = shown;
 
         try
         {
