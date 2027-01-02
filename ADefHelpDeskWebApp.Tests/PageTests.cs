@@ -74,6 +74,7 @@ public class PageTests(SqlServerFixture sql)
         var own = Regex.Matches(html, "<(?:link|script)[^>]*(?:href|src)=\"([^\"]+\\.(?:css|js)[^\"]*)\"").Select(x => x.Groups[1].Value).Where(x => !x.StartsWith("http")).ToList();
 
         Assert.Contains(own, x => x.StartsWith("_content/Radzen.Blazor/css/default.css"));
+        Assert.Contains(own, x => x.StartsWith("js/opener-pairing.js"));
         Assert.All(own, x => Assert.Contains("?v=", x));
     }
 

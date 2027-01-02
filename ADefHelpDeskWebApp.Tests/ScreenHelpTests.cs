@@ -109,6 +109,40 @@ public class ScreenHelpTests(SqlServerFixture sql)
         Assert.False((await GrantAsync(h, customer, id, HelpDesk)).Ok);   // no longer with the AI
     }
 
+    [Theory]
+    [InlineData("page_click", "{\"ok\":true}", true)]
+    [InlineData("page_click", "{\"ok\":false,\"error\":\"Not on this page.\"}", false)]
+    [InlineData("page_outline", "{\"ok\":true,\"controls\":[]}", false)]
+    public async Task Page_action_needs_no_source(string tool, string result, bool helped)
+    {
+        var h = await NewAsync();
+        var customer = await h.CustomerActor();
+        int id = await ChatAsync(h);
+        Assert.True((await GrantAsync(h, customer, id, HelpDesk)).Ok);
+        h.Hub.Register(id, (_, _) => Task.FromResult(result));
+
+        // The AI uses the page and reads no help page
+        h.Ai.OnAnswer = messages => FakeChatClient.ToolResults(messages) == 0
+            ? (tool == "page_outline" ? FakeChatClient.Call(tool) : FakeChatClient.Call(tool, ("id", "open")))
+            : FakeChatClient.Text("""{"answerMarkdown":"I opened it for you.","answered":true,"sourcePaths":[],"suggestedNextStep":null,"isEnglish":true}""");
+        var reply = await new SupportAgent(new AiClientProvider(h.Settings, _ => h.Ai), h.Kb, h.Settings, h.AiLog, h.Config, h.ScreenHelp)
+            .AnswerAsync(new AgentRequest(customer, id, new[] { new ChatTurn(MessageAuthor.Customer, "Please open it") }, HelpDesk));
+
+        Assert.Equal(helped, reply.Answered);
+        Assert.Equal(!helped, reply.AnswerMarkdown.Contains("could not find this in our help pages"));
+        Assert.Empty(reply.SourcePaths);
+    }
+
+    [Fact]
+    public void Consent_text_has_a_new_version()
+    {
+        // The version is stored with every approval. When this text changes, change the version too, then this test
+        Assert.Equal("2027-01-01", ScreenText.ConsentTextVersion);
+        Assert.Equal("Dana would like to help you on https://shop.example.test: highlight things, move between pages and fill in fields. " +
+            "It sees the page's headings and the names of its buttons and fields, not what you typed. It can't see your passwords, other websites or other programs. " +
+            "You can stop it at any time. We record this approval with your IP address.", ScreenText.Consent("Dana", Shop));
+    }
+
     [Fact]
     public async Task Screen_help_needs_a_listed_site()
     {

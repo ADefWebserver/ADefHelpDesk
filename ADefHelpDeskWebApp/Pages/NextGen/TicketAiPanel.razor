@@ -250,6 +250,7 @@
         "kb_read" => row.Outcome == "ok" ? "Used for the answer" : "Page not found",
         "answer" => row.Outcome switch
         {
+            "answered" when string.IsNullOrEmpty(row.Pages) => "Helped on the customer's page",
             "answered" => "From " + row.Pages.Replace(";", " and "),
             "not_answered" => "Could not answer from the help pages",
             "not_english" => "The message was not in English",

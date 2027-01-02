@@ -80,6 +80,28 @@ Load `page-tools.js` with the page in this mode, because it notices only the typ
 
 Nothing happens on the site until a customer allows help in the chat, opens the site from the link the chat shows, and chooses **Allow** in the question on the page. The question is there because anyone can send such a link: the chat behind it would see and use the page. Screen help does not run while the page is shown inside a frame. Taking the site's address off its knowledgebase page stops any running session at once.
 
+**A site that opens the help desk in a window** can get the help in the page the customer came from, without a second tab. The chat asks the page that opened it, and after the customer's **Allow** in the chat it hands over the code with `postMessage`. There is no second question on the page. Without an answer, the chat shows the link as usual.
+
+```js
+const helpDesk = 'https://<your-help-desk>';   // exact address, without a slash at the end
+let helpWindow = null;
+
+// In the click event of your help button. Without "noopener": the window must know who opened it
+function openHelpDesk() { helpWindow = window.open(helpDesk, 'help-desk', 'width=480,height=760'); }
+
+window.addEventListener('message', (e) => {
+    const m = e.data;
+    if (e.origin !== helpDesk || !helpWindow || e.source !== helpWindow || !m || m.v !== 1 || !window.adhdScreenHelp) { return; }
+    if (m.type === 'adhd-help-hello') {
+        e.source.postMessage({ type: 'adhd-help-ready', v: 1 }, helpDesk);
+    } else if (m.type === 'adhd-help-pair') {
+        window.adhdScreenHelp.connect(m.code).then((ok) => e.source.postMessage({ type: 'adhd-help-paired', v: 1, ok }, helpDesk));
+    }
+});
+```
+
+Keep both checks, of the address and of the window: `connect()` does not ask the customer, so it must only get a code that comes from the help desk. The site must be listed in the knowledgebase, and a `Cross-Origin-Opener-Policy` header on either site can cut the connection between the two windows.
+
 If the help desk runs behind a proxy, set `ForwardedHeaders:KnownProxies` or `ForwardedHeaders:KnownNetworks` so that the customer's own IP address is recorded with a consent, not the proxy's.
 
 ## Local test accounts

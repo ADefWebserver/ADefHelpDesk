@@ -4,7 +4,8 @@
 
        other-site.html?desk=http://localhost:5000             scripts from the help desk
        other-site.html?desk=http://localhost:5000&own=/js/    the site's own copies
-       &mode=app                                              data-ai-mode="app"           -->
+       &mode=app                                              data-ai-mode="app"
+     "Open the help desk" opens it in a window, which then pairs without a second tab.        -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -25,6 +26,7 @@
 <body>
 <h1>Secret story title</h1>
 <h2 data-ai-heading>Your stories</h2>
+<p><button type="button" id="help-desk">Open the help desk</button></p>
 <nav><a href="/other/secret-chapter" data-ai-id="nav-other" id="nav">Other page</a> <a href="https://elsewhere.example/" data-ai-id="nav-away">Elsewhere</a></nav>
 <p><label for="title">Title</label> <input id="title" maxlength="20" data-ai-id="title"></p>
 <p><label for="synopsis">Synopsis</label> <textarea id="synopsis" data-ai-id="synopsis"></textarea></p>
@@ -51,6 +53,18 @@
     function saved(area) { if (options.get('save') !== 'fails' && window.adhdPageTools && window.adhdPageTools.saved) { window.adhdPageTools.saved(area); } }
     document.getElementById('save').addEventListener('click', function () { saved(); });
     document.getElementById('dialog-save').addEventListener('click', function () { saved('#dialog'); });
+    // The help desk in a window: Docs/Configuration.md, "A site that opens the help desk in a window"
+    var helpWindow = null;
+    document.getElementById('help-desk').addEventListener('click', function () { helpWindow = window.open(desk, 'help-desk', 'width=480,height=760'); });
+    window.addEventListener('message', function (e) {
+        var m = e.data;
+        if (e.origin !== desk || !helpWindow || e.source !== helpWindow || !m || m.v !== 1 || !window.adhdScreenHelp) { return; }
+        if (m.type === 'adhd-help-hello') {
+            e.source.postMessage({ type: 'adhd-help-ready', v: 1 }, desk);
+        } else if (m.type === 'adhd-help-pair' && /^[A-Za-z0-9_-]{20,200}$/.test(m.code)) {
+            window.adhdScreenHelp.connect(m.code).then(function (ok) { e.source.postMessage({ type: 'adhd-help-paired', v: 1, ok: ok }, desk); });
+        }
+    });
     if (options.get('mode') === 'app') {
         document.getElementById('nav').addEventListener('click', function (e) { e.preventDefault(); history.pushState(null, '', this.href); });
     }
