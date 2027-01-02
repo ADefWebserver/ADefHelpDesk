@@ -504,8 +504,9 @@ else
                 PairingLink = null;
                 Notice = ScreenText.SiteNotReady(Session.SiteOrigin);
                 NoticeIsProblem = true;
+                int expired = Session.SessionId;
                 Session = null;
-                await _ScreenHelp.RevokeAsync(Actor, View.TaskId);
+                await _ScreenHelp.WithdrawAsync(Actor, View.TaskId, expired);   // only this one: a new approval can start meanwhile
             }
         }
 
@@ -730,16 +731,20 @@ else
 
         if (mine == Attempt)
         {
-            CancelAttempt();
+            int next = CancelAttempt();
             await RefreshScreenHelpAsync();
-            Notice = "The help could not start. Please try again.";
-            NoticeIsProblem = true;
+
+            if (next == Attempt)
+            {
+                Notice = "The help could not start. Please try again.";
+                NoticeIsProblem = true;
+            }
         }
     }
 
     async Task StopScreenHelp()
     {
-        CancelAttempt();
+        int next = CancelAttempt();
 
         if (View != null)
         {
@@ -747,8 +752,12 @@ else
         }
 
         await RefreshScreenHelpAsync();
-        Notice = "Stopped. " + AiName + " can no longer see or use the page.";
-        NoticeIsProblem = false;
+
+        if (next == Attempt)
+        {
+            Notice = "Stopped. " + AiName + " can no longer see or use the page.";
+            NoticeIsProblem = false;
+        }
     }
 
     // The docked panel is the customer's page for the AI's page tools
